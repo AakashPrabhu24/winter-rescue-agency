@@ -1,0 +1,11 @@
+# Godot 4 cache & generated files
+.godot/
+.import/
+*.translation
+
+# Local backups & temp files
+*.bak
+*.tmp
+*.log
+.DS_Store
+Thumbs.db

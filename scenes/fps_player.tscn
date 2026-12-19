@@ -1,0 +1,36 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/fps_player.gd" id="1_fps"]
+[ext_resource type="PackedScene" path="res://assets/models/characters/Swat.glb" id="2_char"]
+
+[sub_resource type="CapsuleShape3D" id="CapsuleShape3D_1"]
+radius = 0.4
+height = 1.8
+
+[node name="FPSPlayer" type="CharacterBody3D"]
+script = ExtResource("1_fps")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+shape = SubResource("CapsuleShape3D_1")
+
+[node name="VisualPivot" type="Node3D" parent="."]
+
+[node name="CharacterModel" parent="VisualPivot" instance=ExtResource("2_char")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0, 0)
+
+[node name="CameraPivot" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.72, -0.15)
+
+[node name="FirstPersonCamera" type="Camera3D" parent="CameraPivot"]
+current = true
+near = 0.1
+far = 8000.0
+
+[node name="ThirdPersonArm" type="SpringArm3D" parent="CameraPivot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.55, 0.1, 0.12)
+spring_length = 2.8
+margin = 0.25
+
+[node name="ThirdPersonCamera" type="Camera3D" parent="CameraPivot/ThirdPersonArm"]
+far = 8000.0

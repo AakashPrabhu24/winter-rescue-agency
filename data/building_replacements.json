@@ -1,0 +1,887 @@
+{
+  "hq_sign_node": "HQ_SignText_ExportMesh",
+  "hq_sign_pos": [
+    17.6,
+    35.0,
+    -60.15
+  ],
+  "hq_sign_scale": 0.85,
+  "extra_hide_nodes": [
+    "HQ_Model_HQ_CommandAnnex_West_building-c.001",
+    "HQ_Model_HQ_QuonsetHangar_West_building-m",
+    "HQ_Model_HQ_GarageBay_East_building-f.001"
+  ],
+  "placements": [
+    {
+      "id": "MainRescueCentre",
+      "replace_nodes": [
+        "HQ_Model_HQ_MainOffice_building-a.001",
+        "HQ_BaseStonePlinth"
+      ],
+      "model": "res://assets/models/buildings/jp_rescue_centre.glb",
+      "pos": [
+        15.0,
+        28.85,
+        -70.0
+      ],
+      "yaw_deg": 0.0,
+      "scale": 1.0,
+      "collision": "trimesh"
+    },
+    {
+      "id": "HillHome_00",
+      "replace_nodes": [
+        "HillHome_00_House_SubM_building-type-m"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_1.glb",
+      "pos": [
+        -615.6,
+        129.0,
+        -97.2
+      ],
+      "yaw_deg": 25.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "HillHome_01",
+      "replace_nodes": [
+        "HillHome_01_House_SubN_building-type-n"
+      ],
+      "model": "res://assets/models/buildings/house_10.glb",
+      "pos": [
+        -696.6,
+        119.26,
+        145.8
+      ],
+      "yaw_deg": -15.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "HillHome_02",
+      "replace_nodes": [
+        "HillHome_02_House_SubO_building-type-o"
+      ],
+      "model": "res://assets/models/buildings/cottage_free.glb",
+      "pos": [
+        -761.4,
+        152.96,
+        364.5
+      ],
+      "yaw_deg": 35.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "HillHome_03",
+      "replace_nodes": [
+        "HillHome_03_House_SubP_building-type-p"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_2.glb",
+      "pos": [
+        -599.4,
+        25.09,
+        567.0
+      ],
+      "yaw_deg": 10.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "HillHome_04",
+      "replace_nodes": [
+        "HillHome_04_House_SubQ_building-type-q"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_4.glb",
+      "pos": [
+        -421.2,
+        17.1,
+        761.4
+      ],
+      "yaw_deg": -25.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "HillHome_05",
+      "replace_nodes": [
+        "HillHome_05_House_SubR_building-type-r"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_5.glb",
+      "pos": [
+        -891.0,
+        119.54,
+        631.8
+      ],
+      "yaw_deg": 15.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "HillHome_06",
+      "replace_nodes": [
+        "HillHome_06_House_SubB_building-type-b"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_3.glb",
+      "pos": [
+        777.6,
+        97.48,
+        -599.4
+      ],
+      "yaw_deg": 20.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "HillHome_07",
+      "replace_nodes": [
+        "HillHome_07_House_SubD_building-type-d"
+      ],
+      "model": "res://assets/models/buildings/house_10.glb",
+      "pos": [
+        923.4,
+        129.24,
+        -81.0
+      ],
+      "yaw_deg": -10.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "HillHome_08",
+      "replace_nodes": [
+        "HillHome_08_House_SubF_building-type-f"
+      ],
+      "model": "res://assets/models/buildings/cottage_free.glb",
+      "pos": [
+        -324.0,
+        129.04,
+        -769.5
+      ],
+      "yaw_deg": -30.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "HillHome_09",
+      "replace_nodes": [
+        "HillHome_09_House_SubE_building-type-e"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_2.glb",
+      "pos": [
+        283.5,
+        143.66,
+        -793.8
+      ],
+      "yaw_deg": 12.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_00",
+      "replace_nodes": [
+        "Town_Home_00_House_SubM_building-type-m"
+      ],
+      "model": "res://assets/models/buildings/cottage_free.glb",
+      "pos": [
+        100.0,
+        9.5,
+        317.0
+      ],
+      "yaw_deg": 0.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_01",
+      "replace_nodes": [
+        "Town_Home_01_House_SubN_building-type-n"
+      ],
+      "model": "res://assets/models/buildings/house_10.glb",
+      "pos": [
+        180.0,
+        9.5,
+        317.0
+      ],
+      "yaw_deg": 91.7,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_02",
+      "replace_nodes": [
+        "Town_Home_03_House_SubO_building-type-o"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_2.glb",
+      "pos": [
+        180.0,
+        9.5,
+        396.2
+      ],
+      "yaw_deg": -90.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_03",
+      "replace_nodes": [
+        "Town_Home_04_House_SubP_building-type-p"
+      ],
+      "model": "res://assets/models/buildings/rural_house_old_1.glb",
+      "pos": [
+        140.0,
+        9.5,
+        356.6
+      ],
+      "yaw_deg": 1.1,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_04",
+      "replace_nodes": [
+        "Town_Home_05_House_SubQ_building-type-q"
+      ],
+      "model": "res://assets/models/buildings/rural_unmobile_home_1.glb",
+      "pos": [
+        240.0,
+        9.5,
+        317.0
+      ],
+      "yaw_deg": 90.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_05",
+      "replace_nodes": [
+        "Town_Home_06_House_SubR_building-type-r"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_3.glb",
+      "pos": [
+        320.0,
+        9.5,
+        317.0
+      ],
+      "yaw_deg": -178.3,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_06",
+      "replace_nodes": [
+        "Town_Home_08_House_SubA_building-type-a"
+      ],
+      "model": "res://assets/models/buildings/cottage_free.glb",
+      "pos": [
+        320.0,
+        9.5,
+        396.2
+      ],
+      "yaw_deg": 0.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_07",
+      "replace_nodes": [
+        "Town_Home_09_House_SubB_building-type-b"
+      ],
+      "model": "res://assets/models/buildings/house_10.glb",
+      "pos": [
+        380.0,
+        9.5,
+        317.0
+      ],
+      "yaw_deg": 90.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_08",
+      "replace_nodes": [
+        "Town_Home_10_House_SubC_building-type-c"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_5.glb",
+      "pos": [
+        460.0,
+        9.5,
+        317.0
+      ],
+      "yaw_deg": -178.3,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_09",
+      "replace_nodes": [
+        "Town_Home_12_House_SubD_building-type-d"
+      ],
+      "model": "res://assets/models/buildings/rural_trailer_1.glb",
+      "pos": [
+        460.0,
+        9.5,
+        396.2
+      ],
+      "yaw_deg": 0.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_10",
+      "replace_nodes": [
+        "Town_Home_13_House_SubE_building-type-e"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_1.glb",
+      "pos": [
+        420.0,
+        9.5,
+        356.6
+      ],
+      "yaw_deg": 91.1,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_11",
+      "replace_nodes": [
+        "Town_Home_14_House_SubF_building-type-f"
+      ],
+      "model": "res://assets/models/buildings/rural_house_old_1.glb",
+      "pos": [
+        100.0,
+        9.5,
+        446.2
+      ],
+      "yaw_deg": -180.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_12",
+      "replace_nodes": [
+        "Town_Home_15_House_SubG_building-type-g"
+      ],
+      "model": "res://assets/models/buildings/house_10.glb",
+      "pos": [
+        180.0,
+        9.5,
+        446.2
+      ],
+      "yaw_deg": -88.3,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_13",
+      "replace_nodes": [
+        "Town_Home_17_House_SubH_building-type-h"
+      ],
+      "model": "res://assets/models/buildings/cottage_free.glb",
+      "pos": [
+        180.0,
+        9.5,
+        525.0
+      ],
+      "yaw_deg": 90.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_14",
+      "replace_nodes": [
+        "Town_Home_18_House_SubM_building-type-m"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_4.glb",
+      "pos": [
+        140.0,
+        9.5,
+        485.6
+      ],
+      "yaw_deg": -178.9,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_15",
+      "replace_nodes": [
+        "Town_Home_19_House_SubN_building-type-n"
+      ],
+      "model": "res://assets/models/buildings/rural_trailer_2.glb",
+      "pos": [
+        240.0,
+        9.5,
+        446.2
+      ],
+      "yaw_deg": -90.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_16",
+      "replace_nodes": [
+        "Town_Home_20_House_SubO_building-type-o"
+      ],
+      "model": "res://assets/models/buildings/cottage_free.glb",
+      "pos": [
+        320.0,
+        9.5,
+        446.2
+      ],
+      "yaw_deg": 1.7,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_17",
+      "replace_nodes": [
+        "Town_Home_22_House_SubP_building-type-p"
+      ],
+      "model": "res://assets/models/buildings/house_10.glb",
+      "pos": [
+        320.0,
+        9.5,
+        525.0
+      ],
+      "yaw_deg": -180.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_18",
+      "replace_nodes": [
+        "Town_Home_23_House_SubQ_building-type-q"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_2.glb",
+      "pos": [
+        280.0,
+        9.5,
+        485.6
+      ],
+      "yaw_deg": -88.9,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_19",
+      "replace_nodes": [
+        "Town_Home_24_House_SubR_building-type-r"
+      ],
+      "model": "res://assets/models/buildings/rural_house_old_1.glb",
+      "pos": [
+        380.0,
+        9.5,
+        446.2
+      ],
+      "yaw_deg": 0.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_20",
+      "replace_nodes": [
+        "Town_Home_25_House_SubA_building-type-a"
+      ],
+      "model": "res://assets/models/buildings/rural_unmobile_home_1.glb",
+      "pos": [
+        460.0,
+        9.5,
+        446.2
+      ],
+      "yaw_deg": 91.7,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_21",
+      "replace_nodes": [
+        "Town_Home_26_House_SubB_building-type-b"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_3.glb",
+      "pos": [
+        380.0,
+        9.5,
+        525.0
+      ],
+      "yaw_deg": 178.3,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_22",
+      "replace_nodes": [
+        "Town_Home_28_House_SubC_building-type-c"
+      ],
+      "model": "res://assets/models/buildings/cottage_free.glb",
+      "pos": [
+        420.0,
+        9.5,
+        485.6
+      ],
+      "yaw_deg": 1.1,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_23",
+      "replace_nodes": [
+        "Town_Home_29_House_SubD_building-type-d"
+      ],
+      "model": "res://assets/models/buildings/house_10.glb",
+      "pos": [
+        100.0,
+        9.5,
+        575.0
+      ],
+      "yaw_deg": 90.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_24",
+      "replace_nodes": [
+        "Town_Home_30_House_SubE_building-type-e"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_5.glb",
+      "pos": [
+        180.0,
+        9.5,
+        575.0
+      ],
+      "yaw_deg": -178.3,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_25",
+      "replace_nodes": [
+        "Town_Home_31_House_SubF_building-type-f"
+      ],
+      "model": "res://assets/models/buildings/rural_trailer_1.glb",
+      "pos": [
+        100.0,
+        9.5,
+        639.2
+      ],
+      "yaw_deg": -91.7,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_26",
+      "replace_nodes": [
+        "Town_Home_33_House_SubG_building-type-g"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_1.glb",
+      "pos": [
+        140.0,
+        9.5,
+        607.1
+      ],
+      "yaw_deg": 91.1,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_27",
+      "replace_nodes": [
+        "Town_Home_34_House_SubH_building-type-h"
+      ],
+      "model": "res://assets/models/buildings/rural_house_old_1.glb",
+      "pos": [
+        240.0,
+        9.5,
+        575.0
+      ],
+      "yaw_deg": -180.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_28",
+      "replace_nodes": [
+        "Town_Home_35_House_SubM_building-type-m"
+      ],
+      "model": "res://assets/models/buildings/house_10.glb",
+      "pos": [
+        320.0,
+        9.5,
+        575.0
+      ],
+      "yaw_deg": -88.3,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_29",
+      "replace_nodes": [
+        "Town_Home_36_House_SubN_building-type-n"
+      ],
+      "model": "res://assets/models/buildings/cottage_free.glb",
+      "pos": [
+        240.0,
+        9.5,
+        639.2
+      ],
+      "yaw_deg": -1.7,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_30",
+      "replace_nodes": [
+        "Town_Home_38_House_SubO_building-type-o"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_4.glb",
+      "pos": [
+        280.0,
+        9.5,
+        607.1
+      ],
+      "yaw_deg": -178.9,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownHome_31",
+      "replace_nodes": [
+        "Town_Home_39_House_SubP_building-type-p"
+      ],
+      "model": "res://assets/models/buildings/rural_trailer_2.glb",
+      "pos": [
+        380.0,
+        9.5,
+        575.0
+      ],
+      "yaw_deg": -90.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownComm_00",
+      "replace_nodes": [
+        "Town_CivicCenter_CommF_building-f"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_1.glb",
+      "pos": [
+        280.0,
+        9.5,
+        356.6
+      ],
+      "yaw_deg": 0.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownComm_01",
+      "replace_nodes": [
+        "Town_Home_02_Comm_A_building-a"
+      ],
+      "model": "res://assets/models/buildings/rural_store_small_1.glb",
+      "pos": [
+        100.0,
+        9.5,
+        396.2
+      ],
+      "yaw_deg": 178.3,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownComm_02",
+      "replace_nodes": [
+        "Town_Home_07_Comm_B_building-b"
+      ],
+      "model": "res://assets/models/buildings/rural_diner_1.glb",
+      "pos": [
+        240.0,
+        9.5,
+        396.2
+      ],
+      "yaw_deg": -91.7,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownComm_03",
+      "replace_nodes": [
+        "Town_Home_11_Comm_C_building-c"
+      ],
+      "model": "res://assets/models/buildings/rural_quonset_hut_1.glb",
+      "pos": [
+        380.0,
+        9.5,
+        396.2
+      ],
+      "yaw_deg": -91.7,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownComm_04",
+      "replace_nodes": [
+        "Town_Home_16_Comm_D_building-d"
+      ],
+      "model": "res://assets/models/buildings/rural_store_small_2.glb",
+      "pos": [
+        100.0,
+        9.5,
+        525.0
+      ],
+      "yaw_deg": -1.7,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownComm_05",
+      "replace_nodes": [
+        "Town_Home_21_Comm_E_building-e"
+      ],
+      "model": "res://assets/models/buildings/house_10.glb",
+      "pos": [
+        240.0,
+        9.5,
+        525.0
+      ],
+      "yaw_deg": 88.3,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownComm_06",
+      "replace_nodes": [
+        "Town_Home_27_Comm_A_building-a"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_4.glb",
+      "pos": [
+        460.0,
+        9.5,
+        525.0
+      ],
+      "yaw_deg": -90.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownComm_07",
+      "replace_nodes": [
+        "Town_Home_32_Comm_B_building-b"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_2.glb",
+      "pos": [
+        180.0,
+        9.5,
+        639.2
+      ],
+      "yaw_deg": 0.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "TownComm_08",
+      "replace_nodes": [
+        "Town_Home_37_Comm_C_building-c"
+      ],
+      "model": "res://assets/models/buildings/cottage_free.glb",
+      "pos": [
+        320.0,
+        9.5,
+        639.2
+      ],
+      "yaw_deg": 90.0,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "Outpost_00",
+      "replace_nodes": [
+        "Outpost_00_Ind_I_building-i"
+      ],
+      "model": "res://assets/models/buildings/rural_quonset_hut_1.glb",
+      "pos": [
+        -620.33,
+        176.54,
+        -759.72
+      ],
+      "yaw_deg": -31.5,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "Outpost_01",
+      "replace_nodes": [
+        "Outpost_01_Ind_E_building-e.001"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_3.glb",
+      "pos": [
+        -959.67,
+        106.57,
+        760.31
+      ],
+      "yaw_deg": 40.1,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "Outpost_02",
+      "replace_nodes": [
+        "Outpost_02_Ind_I_building-i"
+      ],
+      "model": "res://assets/models/buildings/rural_quonset_hut_1.glb",
+      "pos": [
+        -519.67,
+        23.87,
+        420.22
+      ],
+      "yaw_deg": 14.3,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "Outpost_03",
+      "replace_nodes": [
+        "Outpost_03_Ind_M_building-m"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_5.glb",
+      "pos": [
+        659.67,
+        205.5,
+        -900.31
+      ],
+      "yaw_deg": -140.4,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "Outpost_04",
+      "replace_nodes": [
+        "Outpost_04_Ind_E_building-e.001"
+      ],
+      "model": "res://assets/models/buildings/rural_quonset_hut_1.glb",
+      "pos": [
+        899.72,
+        97.05,
+        539.67
+      ],
+      "yaw_deg": -120.3,
+      "scale": 1.0,
+      "collision": "box"
+    },
+    {
+      "id": "Outpost_05",
+      "replace_nodes": [
+        "Outpost_05_Ind_I_building-i"
+      ],
+      "model": "res://assets/models/buildings/rural_wooden_3.glb",
+      "pos": [
+        -119.78,
+        17.34,
+        980.19
+      ],
+      "yaw_deg": 8.6,
+      "scale": 1.0,
+      "collision": "box"
+    }
+  ]
+}
