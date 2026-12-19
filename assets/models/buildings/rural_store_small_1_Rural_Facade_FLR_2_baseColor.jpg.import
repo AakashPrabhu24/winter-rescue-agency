@@ -2,7 +2,7 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bkpwu0bb3dnln"
+uid="uid://cdvldgcjqixl4"
 path.s3tc="res://.godot/imported/rural_store_small_1_Rural_Facade_FLR_2_baseColor.jpg-0958d008239ffe539026d5e1ab7a1e79.s3tc.ctex"
 path.etc2="res://.godot/imported/rural_store_small_1_Rural_Facade_FLR_2_baseColor.jpg-0958d008239ffe539026d5e1ab7a1e79.etc2.ctex"
 metadata={
@@ -10,7 +10,7 @@ metadata={
 "vram_texture": true
 }
 generator_parameters={
-"md5": "709851ded5121cf9ee4293d63a191a89"
+"md5": "f1b934f497bdf27cfdd857a62051126c"
 }
 
 [deps]

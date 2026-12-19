@@ -183,10 +183,53 @@ func apply_replacements(world_root: Node) -> void:
 		add_child(inst)
 
 		var col_mode := String(item.get("collision", "box"))
-		if col_mode == "trimesh":
-			_add_trimesh_collision(inst)
+		var is_hero := col_mode == "trimesh"
+		var placed_meshes: Array[MeshInstance3D] = []
+		_collect_meshes(inst, placed_meshes)
+		for pmi in placed_meshes:
+			var mn := String(pmi.name).to_lower()
+			if not is_hero:
+				pmi.visibility_range_end = 900.0
+				if "door_wing" in mn or "window" in mn or "glass" in mn or "curb" in mn:
+					pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			else:
+				if "mullion" in mn or "glass" in mn or "lavender" in mn or "planter_grass" in mn or "rail_" in mn:
+					pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+		if is_hero:
+			_open_hq_entrance_and_build_interior(inst)
+			_add_trimesh_collision_excluding_doors(inst)
 		else:
 			_add_box_collision(inst)
 		_spawned_building_count += 1
 
 	print("ReplacedBuildings: hidden=%d old nodes, spawned=%d new buildings." % [_replaced_node_count, _spawned_building_count])
+
+
+func _open_hq_entrance_and_build_interior(root: Node3D) -> void:
+	# Hide entrance double-door slabs so the doorway is wide open & walkable from outside
+	var meshes: Array[MeshInstance3D] = []
+	_collect_meshes(root, meshes)
+	for mi in meshes:
+		var mn := String(mi.name).to_lower()
+		if mn.begins_with("door_entrance_"):
+			mi.visible = false
+	var dn := get_parent().get_node_or_null("DayNightSystem") as DayNightSystem
+	var interior := HQInterior.new()
+	interior.name = "HQInterior"
+	root.add_child(interior)
+	interior.build(dn)
+
+
+func _add_trimesh_collision_excluding_doors(root: Node3D) -> void:
+	var meshes: Array[MeshInstance3D] = []
+	_collect_meshes(root, meshes)
+	for mi in meshes:
+		if mi.mesh == null:
+			continue
+		var mn := String(mi.name).to_lower()
+		# HQInterior provides clean walkable floor, wall, ceiling & doorway collisions;
+		# skip blocking GLB door/glass/shell trimeshes so the player can walk straight inside!
+		if mn.begins_with("door_entrance_") or mn.begins_with("layer_3d_wall") or mn.begins_with("layer_3d_floor") or "glass" in mn or "planter_" in mn:
+			continue
+		mi.create_trimesh_collision()

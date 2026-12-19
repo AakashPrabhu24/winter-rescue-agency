@@ -9,7 +9,9 @@
   "extra_hide_nodes": [
     "HQ_Model_HQ_CommandAnnex_West_building-c.001",
     "HQ_Model_HQ_QuonsetHangar_West_building-m",
-    "HQ_Model_HQ_GarageBay_East_building-f.001"
+    "HQ_Model_HQ_GarageBay_East_building-f.001",
+    "Model_RescueHeli_1_AW101",
+    "VFX_HeliRotorWash_1"
   ],
   "placements": [
     {

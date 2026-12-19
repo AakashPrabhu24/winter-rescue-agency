@@ -1,0 +1,594 @@
+{
+  "world_file": "c:\\rescue\\winter_rescue_world_updated.blend",
+  "backup_file": "c:\\rescue\\winter_rescue_world_updated_backup.blend",
+  "updated_at": "2026-12-20T01:12:12.192449",
+  "hq_blender_xy": [
+    15.0,
+    48.0
+  ],
+  "missions": [
+    {
+      "id": "M01",
+      "title": "Silent Signal",
+      "sector": "Pine Valley",
+      "reward_inr": 15000,
+      "victim_name": "Rohan",
+      "summary": "Lost trekker with 5% phone battery sheltering below the lower pine trail as dusk falls.",
+      "contract_seed_coords_xz": [
+        52,
+        -40
+      ],
+      "blender_world_xyz": [
+        215.0,
+        305.0,
+        15.512
+      ],
+      "hq_relative_blender_xy": [
+        200.0,
+        257.0
+      ],
+      "distance_from_hq_m": 325.65,
+      "slope_deg": 2.91,
+      "collection": "08_Mission_Scenarios/M01_SilentSignal",
+      "drone_markers_collection": "08_Mission_Scenarios/M01_SilentSignal/M01_DroneMarkers",
+      "anchors": {
+        "victim": [
+          215.0,
+          305.0,
+          16.162
+        ],
+        "truck_stop": [
+          208.332,
+          295.617,
+          15.298
+        ],
+        "drone_hover": [
+          215.0,
+          305.0,
+          47.512
+        ]
+      },
+      "cameras": [
+        "Cam_M01_Closeup",
+        "Cam_M01_DroneOverhead",
+        "Cam_M01_Approach"
+      ],
+      "nearby_existing_objects": [
+        {
+          "name": "Pine_2591",
+          "dist": 8.79
+        },
+        {
+          "name": "Pine_3321",
+          "dist": 13.65
+        },
+        {
+          "name": "Pine_3939",
+          "dist": 20.15
+        },
+        {
+          "name": "Pine_2014",
+          "dist": 24.04
+        },
+        {
+          "name": "Pine_1394",
+          "dist": 25.66
+        },
+        {
+          "name": "Pine_838",
+          "dist": 26.87
+        }
+      ],
+      "contact_issues": [
+        {
+          "name": "M01_ShelterBoulder_Main",
+          "gap_m": 0.281
+        }
+      ]
+    },
+    {
+      "id": "M02",
+      "title": "Frostbite Camp",
+      "sector": "Pine Valley",
+      "reward_inr": 15500,
+      "victim_name": "Meera",
+      "summary": "Injured camper pinned outside a snow-collapsed tent near the upper edge of the pine forest.",
+      "contract_seed_coords_xz": [
+        68,
+        -62
+      ],
+      "blender_world_xyz": [
+        500.0,
+        600.0,
+        50.167
+      ],
+      "hq_relative_blender_xy": [
+        485.0,
+        552.0
+      ],
+      "distance_from_hq_m": 734.8,
+      "slope_deg": 10.67,
+      "collection": "08_Mission_Scenarios/M02_FrostbiteCamp",
+      "drone_markers_collection": "08_Mission_Scenarios/M02_FrostbiteCamp/M02_DroneMarkers",
+      "anchors": {
+        "victim": [
+          499.817,
+          600.094,
+          50.821
+        ],
+        "truck_stop": [
+          492.079,
+          590.985,
+          47.997
+        ],
+        "drone_hover": [
+          500.0,
+          600.0,
+          82.167
+        ]
+      },
+      "cameras": [
+        "Cam_M02_Closeup",
+        "Cam_M02_DroneOverhead",
+        "Cam_M02_Approach"
+      ],
+      "nearby_existing_objects": [
+        {
+          "name": "Pine_219",
+          "dist": 11.85
+        },
+        {
+          "name": "Pine_1127",
+          "dist": 14.99
+        },
+        {
+          "name": "Pine_200",
+          "dist": 15.13
+        },
+        {
+          "name": "Pine_3406",
+          "dist": 17.6
+        },
+        {
+          "name": "Pine_703",
+          "dist": 19.98
+        },
+        {
+          "name": "Pine_1221",
+          "dist": 24.79
+        },
+        {
+          "name": "Pine_1028",
+          "dist": 26.31
+        },
+        {
+          "name": "Pine_799",
+          "dist": 31.62
+        }
+      ],
+      "contact_issues": []
+    },
+    {
+      "id": "M03",
+      "title": "Glacier Overlook",
+      "sector": "North Ridge",
+      "reward_inr": 16500,
+      "victim_name": "Kabir",
+      "summary": "Hiker with a fractured ankle who slipped off the steep North Ridge switchback in picking wind.",
+      "contract_seed_coords_xz": [
+        -32,
+        -55
+      ],
+      "blender_world_xyz": [
+        280.0,
+        1000.0,
+        287.483
+      ],
+      "hq_relative_blender_xy": [
+        265.0,
+        952.0
+      ],
+      "distance_from_hq_m": 988.19,
+      "slope_deg": 6.08,
+      "collection": "08_Mission_Scenarios/M03_GlacierOverlook",
+      "drone_markers_collection": "08_Mission_Scenarios/M03_GlacierOverlook/M03_DroneMarkers",
+      "anchors": {
+        "victim": [
+          280.0,
+          1000.0,
+          288.133
+        ],
+        "truck_stop": [
+          276.648,
+          987.958,
+          281.116
+        ],
+        "drone_hover": [
+          280.0,
+          1000.0,
+          321.483
+        ]
+      },
+      "cameras": [
+        "Cam_M03_Closeup",
+        "Cam_M03_DroneOverhead",
+        "Cam_M03_Approach"
+      ],
+      "nearby_existing_objects": [
+        {
+          "name": "Pine_2418",
+          "dist": 14.22
+        },
+        {
+          "name": "Pine_1248",
+          "dist": 22.95
+        },
+        {
+          "name": "Pine_2288",
+          "dist": 32.06
+        }
+      ],
+      "contact_issues": []
+    },
+    {
+      "id": "M04",
+      "title": "Whiteout Slide",
+      "sector": "North Ridge",
+      "reward_inr": 17500,
+      "victim_name": "Ananya",
+      "summary": "Mountain photographer pinned behind a huge rock as fresh avalanche snow slides overhead.",
+      "contract_seed_coords_xz": [
+        -48,
+        -74
+      ],
+      "blender_world_xyz": [
+        540.0,
+        920.0,
+        210.626
+      ],
+      "hq_relative_blender_xy": [
+        525.0,
+        872.0
+      ],
+      "distance_from_hq_m": 1017.85,
+      "slope_deg": 2.3,
+      "collection": "08_Mission_Scenarios/M04_WhiteoutSlide",
+      "drone_markers_collection": "08_Mission_Scenarios/M04_WhiteoutSlide/M04_DroneMarkers",
+      "anchors": {
+        "victim": [
+          540.0,
+          920.0,
+          211.276
+        ],
+        "truck_stop": [
+          533.553,
+          909.291,
+          209.066
+        ],
+        "drone_hover": [
+          540.0,
+          920.0,
+          244.626
+        ],
+        "avalanche_zone": [
+          518.337,
+          884.018,
+          198.239
+        ]
+      },
+      "cameras": [
+        "Cam_M04_Closeup",
+        "Cam_M04_DroneOverhead",
+        "Cam_M04_Approach"
+      ],
+      "nearby_existing_objects": [
+        {
+          "name": "Pine_1845",
+          "dist": 28.41
+        },
+        {
+          "name": "Pine_3083",
+          "dist": 28.92
+        },
+        {
+          "name": "Pine_1082",
+          "dist": 31.15
+        }
+      ],
+      "contact_issues": []
+    },
+    {
+      "id": "M05",
+      "title": "Cracked Shore",
+      "sector": "Frozen Lake",
+      "reward_inr": 16000,
+      "victim_name": "Devendra",
+      "summary": "Stranded fisherman trapped right beside cracking ice at the edge of the frozen lake at dusk.",
+      "contract_seed_coords_xz": [
+        -55,
+        34
+      ],
+      "blender_world_xyz": [
+        -330.0,
+        780.0,
+        129.301
+      ],
+      "hq_relative_blender_xy": [
+        -345.0,
+        732.0
+      ],
+      "distance_from_hq_m": 809.23,
+      "slope_deg": 6.74,
+      "collection": "08_Mission_Scenarios/M05_CrackedShore",
+      "drone_markers_collection": "08_Mission_Scenarios/M05_CrackedShore/M05_DroneMarkers",
+      "anchors": {
+        "victim": [
+          -330.0,
+          780.0,
+          130.301
+        ],
+        "truck_stop": [
+          -324.82,
+          768.07,
+          129.487
+        ],
+        "drone_hover": [
+          -330.0,
+          780.0,
+          161.301
+        ]
+      },
+      "cameras": [
+        "Cam_M05_Closeup",
+        "Cam_M05_DroneOverhead",
+        "Cam_M05_Approach"
+      ],
+      "contact_issues": []
+    },
+    {
+      "id": "M06",
+      "title": "Thin Ice Courier",
+      "sector": "Frozen Lake",
+      "reward_inr": 17500,
+      "victim_name": "Tenzing",
+      "summary": "Village delivery rider isolated on the far western bank of the frozen lake in thick fog.",
+      "contract_seed_coords_xz": [
+        -72,
+        48
+      ],
+      "blender_world_xyz": [
+        -570.0,
+        660.0,
+        129.401
+      ],
+      "hq_relative_blender_xy": [
+        -585.0,
+        612.0
+      ],
+      "distance_from_hq_m": 846.62,
+      "slope_deg": 21.26,
+      "collection": "08_Mission_Scenarios/M06_ThinIceCourier",
+      "drone_markers_collection": "08_Mission_Scenarios/M06_ThinIceCourier/M06_DroneMarkers",
+      "anchors": {
+        "victim": [
+          -570.012,
+          659.745,
+          130.04
+        ],
+        "truck_stop": [
+          -557.922,
+          656.774,
+          124.84
+        ],
+        "drone_hover": [
+          -570.0,
+          660.0,
+          161.401
+        ]
+      },
+      "cameras": [
+        "Cam_M06_Closeup",
+        "Cam_M06_DroneOverhead",
+        "Cam_M06_Approach"
+      ],
+      "contact_issues": []
+    },
+    {
+      "id": "M07",
+      "title": "Relay Outage",
+      "sector": "East Pass",
+      "reward_inr": 18000,
+      "victim_name": "Vikram",
+      "summary": "Telecom engineer stranded at a freezing hilltop relay tower after power loss and snow drifted across the door.",
+      "contract_seed_coords_xz": [
+        50,
+        38
+      ],
+      "blender_world_xyz": [
+        845.0,
+        145.0,
+        92.482
+      ],
+      "hq_relative_blender_xy": [
+        830.0,
+        97.0
+      ],
+      "distance_from_hq_m": 835.65,
+      "slope_deg": 7.19,
+      "collection": "08_Mission_Scenarios/M07_RelayOutage",
+      "drone_markers_collection": "08_Mission_Scenarios/M07_RelayOutage/M07_DroneMarkers",
+      "anchors": {
+        "victim": [
+          843.584,
+          145.489,
+          93.406
+        ],
+        "truck_stop": [
+          831.095,
+          143.375,
+          91.353
+        ],
+        "drone_hover": [
+          845.0,
+          145.0,
+          128.482
+        ]
+      },
+      "cameras": [
+        "Cam_M07_Closeup",
+        "Cam_M07_DroneOverhead",
+        "Cam_M07_Approach"
+      ],
+      "contact_issues": []
+    },
+    {
+      "id": "M08",
+      "title": "Skid Off Turn",
+      "sector": "East Pass",
+      "reward_inr": 18500,
+      "victim_name": "Dr. Naina",
+      "summary": "Rural medical van slid off the icy East Pass hairpin bend into a deep snowbank with zero heating.",
+      "contract_seed_coords_xz": [
+        64,
+        52
+      ],
+      "blender_world_xyz": [
+        795.0,
+        335.0,
+        79.968
+      ],
+      "hq_relative_blender_xy": [
+        780.0,
+        287.0
+      ],
+      "distance_from_hq_m": 831.13,
+      "slope_deg": 4.53,
+      "collection": "08_Mission_Scenarios/M08_SkidOffTurn",
+      "drone_markers_collection": "08_Mission_Scenarios/M08_SkidOffTurn/M08_DroneMarkers",
+      "anchors": {
+        "victim": [
+          792.922,
+          336.739,
+          80.754
+        ],
+        "truck_stop": [
+          781.392,
+          329.993,
+          79.804
+        ],
+        "drone_hover": [
+          795.0,
+          335.0,
+          113.968
+        ]
+      },
+      "cameras": [
+        "Cam_M08_Closeup",
+        "Cam_M08_DroneOverhead",
+        "Cam_M08_Approach"
+      ],
+      "contact_issues": []
+    },
+    {
+      "id": "M09",
+      "title": "Avalanche Shelter",
+      "sector": "North Ridge",
+      "reward_inr": 19500,
+      "victim_name": "Arjun",
+      "summary": "Geologist trapped inside a half-buried wooden research bunker leaking warm heat through snow.",
+      "contract_seed_coords_xz": [
+        -62,
+        -68
+      ],
+      "blender_world_xyz": [
+        462.0,
+        968.0,
+        257.068
+      ],
+      "hq_relative_blender_xy": [
+        447.0,
+        920.0
+      ],
+      "distance_from_hq_m": 1022.84,
+      "slope_deg": 12.98,
+      "collection": "08_Mission_Scenarios/M09_AvalancheShelter",
+      "drone_markers_collection": "08_Mission_Scenarios/M09_AvalancheShelter/M09_DroneMarkers",
+      "anchors": {
+        "victim": [
+          461.771,
+          966.499,
+          257.727
+        ],
+        "truck_stop": [
+          455.882,
+          955.408,
+          254.459
+        ],
+        "drone_hover": [
+          462.0,
+          968.0,
+          292.068
+        ]
+      },
+      "cameras": [
+        "Cam_M09_Closeup",
+        "Cam_M09_DroneOverhead",
+        "Cam_M09_Approach"
+      ],
+      "contact_issues": []
+    },
+    {
+      "id": "M10",
+      "title": "East Pass Convoy",
+      "sector": "East Pass",
+      "reward_inr": 21000,
+      "victim_name": "Harsh",
+      "summary": "Supply-truck driver stranded with a frozen engine at the farthest, highest East Pass ridge in a fierce storm.",
+      "contract_seed_coords_xz": [
+        76,
+        62
+      ],
+      "blender_world_xyz": [
+        1035.0,
+        520.0,
+        155.779
+      ],
+      "hq_relative_blender_xy": [
+        1020.0,
+        472.0
+      ],
+      "distance_from_hq_m": 1123.91,
+      "slope_deg": 5.26,
+      "collection": "08_Mission_Scenarios/M10_EastPassConvoy",
+      "drone_markers_collection": "08_Mission_Scenarios/M10_EastPassConvoy/M10_DroneMarkers",
+      "anchors": {
+        "victim": [
+          1032.606,
+          521.482,
+          156.652
+        ],
+        "truck_stop": [
+          1021.387,
+          513.701,
+          154.261
+        ],
+        "drone_hover": [
+          1035.0,
+          520.0,
+          193.779
+        ],
+        "avalanche_zone": [
+          987.808,
+          498.162,
+          146.582
+        ]
+      },
+      "cameras": [
+        "Cam_M10_Closeup",
+        "Cam_M10_DroneOverhead",
+        "Cam_M10_Approach"
+      ],
+      "contact_issues": []
+    }
+  ]
+}

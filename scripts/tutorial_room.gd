@@ -1,10 +1,8 @@
 extends Node3D
 
 const CHARACTER_MODELS := {
-	"reception": "res://assets/models/characters/Business Man.glb",
-	"fire_brigade": "res://assets/models/characters/FireBrigade.glb",
-	"police": "res://assets/models/characters/Swat.glb",
-	"medic": "res://assets/models/characters/Medic.glb",
+	"swat": "res://assets/models/characters/Swat.glb",
+	"businessman": "res://assets/models/characters/Business Man.glb",
 	"npc_beach": "res://assets/models/characters/Beach Character.glb",
 	"npc_farmer": "res://assets/models/characters/Farmer.glb",
 	"npc_hoodie": "res://assets/models/characters/Hoodie Character.glb",
@@ -17,6 +15,7 @@ var can_handle_all_weaponry: bool = false
 var _hud_label: Label
 var _pedestals: Array[Dictionary] = []
 var _player: CharacterBody3D
+var _pause_menu: RescuePauseMenu
 
 
 func _ready() -> void:
@@ -25,6 +24,10 @@ func _ready() -> void:
 	_spawn_character_select_room()
 	_spawn_npcs()
 	_spawn_player()
+	_pause_menu = RescuePauseMenu.new()
+	_pause_menu.name = "PauseMenu"
+	add_child(_pause_menu)
+	_pause_menu.configure(null, Callable(), true)
 
 
 func _build_hud() -> void:
@@ -36,23 +39,19 @@ func _build_hud() -> void:
 	canvas.add_child(panel)
 
 	_hud_label = Label.new()
-	_hud_label.text = "TUTORIAL ROOM - CHARACTER SELECT\nPress [1] Fire Brigade | [2] Police (All Weaponry) | [3] Medic | [4] Reception\nSelected Role: None"
+	_hud_label.text = "TRAINING ROOM - CHARACTER SELECT\nPress [1] SWAT (All Weaponry) | [2] Businessman\nSelected Role: None"
 	panel.add_child(_hud_label)
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if get_tree().paused or (_pause_menu and _pause_menu.is_open):
+		return
 	if event is InputEventKey and event.pressed:
 		match event.keycode:
 			KEY_1:
-				_select_role("Fire Brigade", false, CHARACTER_MODELS["fire_brigade"])
+				_select_role("SWAT", true, CHARACTER_MODELS["swat"])
 			KEY_2:
-				_select_role("Police", true, CHARACTER_MODELS["police"])
-			KEY_3:
-				_select_role("Medic", false, CHARACTER_MODELS["medic"])
-			KEY_4:
-				_select_role("Reception", false, CHARACTER_MODELS["reception"])
-			KEY_ESCAPE:
-				get_tree().change_scene_to_file("res://scenes/main.tscn")
+				_select_role("Businessman", false, CHARACTER_MODELS["businessman"])
 
 
 func _select_role(role_name: String, all_weapons: bool, model_path: String) -> void:
@@ -63,7 +62,7 @@ func _select_role(role_name: String, all_weapons: bool, model_path: String) -> v
 	if _player and _player.has_method("set_character_model"):
 		_player.set_character_model(model_path)
 	var weapon_note := " | Weaponry: ALL WEAPONS UNLOCKED" if all_weapons else " | Weaponry: Standard"
-	_hud_label.text = "TUTORIAL ROOM - CHARACTER SELECT\nPress [1] Fire Brigade | [2] Police (All Weaponry) | [3] Medic | [4] Reception\nSelected Role: %s%s" % [selected_role, weapon_note]
+	_hud_label.text = "TRAINING ROOM - CHARACTER SELECT\nPress [1] SWAT (All Weaponry) | [2] Businessman\nSelected Role: %s%s" % [selected_role, weapon_note]
 
 
 func _spawn_model(path: String, pos: Vector3, rot_y: float, label_text: String) -> Node3D:
@@ -106,18 +105,13 @@ func _spawn_reception() -> void:
 	desk.position = Vector3(0, 0.5, -6.0)
 	add_child(desk)
 
-	_spawn_model(CHARACTER_MODELS["reception"], Vector3(0, 0, -7.2), 0.0, "Reception (NPC)")
+	_spawn_model(CHARACTER_MODELS["businessman"], Vector3(0, 0, -7.2), 0.0, "Businessman (HQ Coordinator)")
 
 
 func _spawn_character_select_room() -> void:
-	# 1. Fire Brigade (FireBrigade.glb from Blender)
-	_spawn_model(CHARACTER_MODELS["fire_brigade"], Vector3(-4.0, 0, -11.0), 0.0, "[1] Fire Brigade")
-
-	# 2. Police (Swat - handles all weaponry)
-	_spawn_model(CHARACTER_MODELS["police"], Vector3(0.0, 0, -11.0), 0.0, "[2] Police (All Weaponry)")
-
-	# 3. Medic (Medic.glb from Blender)
-	_spawn_model(CHARACTER_MODELS["medic"], Vector3(4.0, 0, -11.0), 0.0, "[3] Medic")
+	# Playable roster: SWAT and Businessman only
+	_spawn_model(CHARACTER_MODELS["swat"], Vector3(-2.5, 0, -11.0), 0.0, "[1] SWAT (All Weaponry)")
+	_spawn_model(CHARACTER_MODELS["businessman"], Vector3(2.5, 0, -11.0), 0.0, "[2] Businessman")
 
 
 func _spawn_npcs() -> void:

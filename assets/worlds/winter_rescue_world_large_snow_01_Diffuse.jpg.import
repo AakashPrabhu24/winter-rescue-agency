@@ -2,25 +2,23 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b6tootbmsnjiu"
-path.s3tc="res://.godot/imported/winter_rescue_world_large_snow_01_Diffuse.jpg-07d60fc63388b061ae650e50e7730df4.s3tc.ctex"
-path.etc2="res://.godot/imported/winter_rescue_world_large_snow_01_Diffuse.jpg-07d60fc63388b061ae650e50e7730df4.etc2.ctex"
+uid="uid://dsxm234qvmgl1"
+path="res://.godot/imported/winter_rescue_world_large_snow_01_Diffuse.jpg-07d60fc63388b061ae650e50e7730df4.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 generator_parameters={
-"md5": "3c16a5d61f3349ee56a59209dfb55769"
+"md5": "ee73212640517096855dbc61c9cff06c"
 }
 
 [deps]
 
 source_file="res://assets/worlds/winter_rescue_world_large_snow_01_Diffuse.jpg"
-dest_files=["res://.godot/imported/winter_rescue_world_large_snow_01_Diffuse.jpg-07d60fc63388b061ae650e50e7730df4.s3tc.ctex", "res://.godot/imported/winter_rescue_world_large_snow_01_Diffuse.jpg-07d60fc63388b061ae650e50e7730df4.etc2.ctex"]
+dest_files=["res://.godot/imported/winter_rescue_world_large_snow_01_Diffuse.jpg-07d60fc63388b061ae650e50e7730df4.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=0
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
@@ -45,4 +43,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=0
+detect_3d/compress_to=1

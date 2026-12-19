@@ -1,45 +1,81 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://scripts/background_3d.gd" id="1_bg"]
-[ext_resource type="Texture2D" path="res://assets/textures/winter_snow_sky.png" id="2_sky_tex"]
+[ext_resource type="Texture2D" path="res://assets/vfx/circle_05.png" id="2_snow"]
 
-[sub_resource type="PlaneMesh" id="PlaneMesh_1"]
-size = Vector2(200, 200)
-
-[sub_resource type="WorldBoundaryShape3D" id="WorldBoundaryShape3D_1"]
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_sky"]
-cull_mode = 2
-shading_mode = 0
-albedo_texture = ExtResource("2_sky_tex")
-texture_repeat = false
-disable_fog = true
+[sub_resource type="Environment" id="Environment_menu"]
+background_mode = 1
+background_color = Color(0.18, 0.25, 0.42, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.65, 0.56, 0.62, 1)
+ambient_light_energy = 0.42
+tonemap_mode = 3
+tonemap_exposure = 0.92
+tonemap_white = 1.25
+fog_enabled = true
+fog_light_color = Color(0.75, 0.52, 0.44, 1)
+fog_density = 0.0042
+fog_sky_affect = 0.0
+glow_enabled = true
+glow_intensity = 0.34
+glow_bloom = 0.14
+glow_hdr_threshold = 0.92
 
 [sub_resource type="SphereMesh" id="SphereMesh_sky"]
-material = SubResource("StandardMaterial3D_sky")
-radius = 180.0
-height = 360.0
-radial_segments = 64
-rings = 32
+radius = 260.0
+height = 520.0
+radial_segments = 48
+rings = 24
+
+[sub_resource type="ParticleProcessMaterial" id="SnowProc_menu"]
+emission_shape = 3
+emission_box_extents = Vector3(28, 12, 28)
+direction = Vector3(0.22, -1, 0.1)
+spread = 18.0
+initial_velocity_min = 1.8
+initial_velocity_max = 3.8
+gravity = Vector3(0.15, -0.45, 0.08)
+scale_min = 0.08
+scale_max = 0.19
+color = Color(0.96, 0.98, 1, 0.72)
+
+[sub_resource type="StandardMaterial3D" id="SnowMat_menu"]
+transparency = 1
+blend_mode = 1
+shading_mode = 0
+billboard_mode = 3
+albedo_texture = ExtResource("2_snow")
+vertex_color_use_as_albedo = true
+
+[sub_resource type="QuadMesh" id="SnowQuad_menu"]
+material = SubResource("SnowMat_menu")
+size = Vector2(0.28, 0.28)
 
 [node name="Background3D" type="Node3D"]
 script = ExtResource("1_bg")
 
-[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
-transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 6, 0)
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_menu")
+
+[node name="SunLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 0, 35, 0)
+light_color = Color(1, 0.72, 0.45, 1)
+light_energy = 1.0
 shadow_enabled = true
-
-[node name="Camera3D" type="Camera3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 0.939693, 0.34202, 0, -0.34202, 0.939693, -1.6, 2.5, 5.5)
-
-[node name="Floor" type="MeshInstance3D" parent="."]
-mesh = SubResource("PlaneMesh_1")
-
-[node name="FloorBody" type="StaticBody3D" parent="Floor"]
-
-[node name="CollisionShape3D" type="CollisionShape3D" parent="Floor/FloorBody"]
-shape = SubResource("WorldBoundaryShape3D_1")
+directional_shadow_max_distance = 120.0
 
 [node name="SkySphere" type="MeshInstance3D" parent="."]
 cast_shadow = 0
 mesh = SubResource("SphereMesh_sky")
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.98, 0.18, 0, -0.18, 0.98, -12, 4.8, 22)
+fov = 48.0
+
+[node name="FallingSnow" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 14, 0)
+amount = 220
+lifetime = 7.5
+visibility_aabb = AABB(-35, -18, -35, 70, 30, 70)
+process_material = SubResource("SnowProc_menu")
+draw_pass_1 = SubResource("SnowQuad_menu")

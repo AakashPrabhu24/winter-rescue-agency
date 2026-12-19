@@ -19,5 +19,5 @@ git lfs pull
 ## Controls
 - **Move:** `WASD` | **Sprint:** `Shift` | **Crouch:** `Ctrl` | **Jump:** `Space`
 - **View:** `V` or `Tab` (1st / 3rd person) | **Menu:** `Esc`
-- **Roles:** `[1]` Fire Brigade | `[2]` Police | `[3]` Medic | `[4]` Reception
+- **Playable Roles:** `[1]` SWAT (All Weaponry) | `[2]` Businessman (`FireBrigade` and `Medic` removed)
 - **Zones:** `[F1]` HQ | `[F2]` Town | `[F3]` Pass | `[F4]` Waterfall | `[F5]` Factory | `[F6]` Bridge
