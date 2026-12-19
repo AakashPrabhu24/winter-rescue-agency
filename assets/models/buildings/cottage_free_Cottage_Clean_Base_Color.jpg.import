@@ -2,25 +2,23 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dh8l1ect37740"
-path.s3tc="res://.godot/imported/cottage_free_Cottage_Clean_Base_Color.jpg-5cc0daccfefd25d08a803772cd5b251d.s3tc.ctex"
-path.etc2="res://.godot/imported/cottage_free_Cottage_Clean_Base_Color.jpg-5cc0daccfefd25d08a803772cd5b251d.etc2.ctex"
+uid="uid://kd4ri7kj0lgt"
+path="res://.godot/imported/cottage_free_Cottage_Clean_Base_Color.jpg-5cc0daccfefd25d08a803772cd5b251d.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 generator_parameters={
-"md5": "93901ea48be330d19f3371f46130ad9d"
+"md5": "305b9682335f1d6b7224eaee5d3e4adf"
 }
 
 [deps]
 
 source_file="res://assets/models/buildings/cottage_free_Cottage_Clean_Base_Color.jpg"
-dest_files=["res://.godot/imported/cottage_free_Cottage_Clean_Base_Color.jpg-5cc0daccfefd25d08a803772cd5b251d.s3tc.ctex", "res://.godot/imported/cottage_free_Cottage_Clean_Base_Color.jpg-5cc0daccfefd25d08a803772cd5b251d.etc2.ctex"]
+dest_files=["res://.godot/imported/cottage_free_Cottage_Clean_Base_Color.jpg-5cc0daccfefd25d08a803772cd5b251d.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=0
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
@@ -45,4 +43,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=0
+detect_3d/compress_to=1

@@ -2,25 +2,23 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://u1oh5wlddf5c"
-path.s3tc="res://.godot/imported/winter_rescue_world_large_rocks_ground_09_Diffuse.jpg-0f77c8755cc54de20b6d95942598a6fa.s3tc.ctex"
-path.etc2="res://.godot/imported/winter_rescue_world_large_rocks_ground_09_Diffuse.jpg-0f77c8755cc54de20b6d95942598a6fa.etc2.ctex"
+uid="uid://dcffvl5kdva13"
+path="res://.godot/imported/winter_rescue_world_large_rocks_ground_09_Diffuse.jpg-0f77c8755cc54de20b6d95942598a6fa.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 generator_parameters={
-"md5": "3aaccde8fec0d6783f16fc19cb1c1106"
+"md5": "7121bb338138be6a324c205a7a0a09cd"
 }
 
 [deps]
 
 source_file="res://assets/worlds/winter_rescue_world_large_rocks_ground_09_Diffuse.jpg"
-dest_files=["res://.godot/imported/winter_rescue_world_large_rocks_ground_09_Diffuse.jpg-0f77c8755cc54de20b6d95942598a6fa.s3tc.ctex", "res://.godot/imported/winter_rescue_world_large_rocks_ground_09_Diffuse.jpg-0f77c8755cc54de20b6d95942598a6fa.etc2.ctex"]
+dest_files=["res://.godot/imported/winter_rescue_world_large_rocks_ground_09_Diffuse.jpg-0f77c8755cc54de20b6d95942598a6fa.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=0
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
@@ -45,4 +43,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=0
+detect_3d/compress_to=1

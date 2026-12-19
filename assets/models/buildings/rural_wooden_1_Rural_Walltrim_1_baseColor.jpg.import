@@ -2,7 +2,7 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bkaxluvl0oknb"
+uid="uid://cmlquxoofn067"
 path.s3tc="res://.godot/imported/rural_wooden_1_Rural_Walltrim_1_baseColor.jpg-a119440eca586743ef7b720cba8a725c.s3tc.ctex"
 path.etc2="res://.godot/imported/rural_wooden_1_Rural_Walltrim_1_baseColor.jpg-a119440eca586743ef7b720cba8a725c.etc2.ctex"
 metadata={
@@ -10,7 +10,7 @@ metadata={
 "vram_texture": true
 }
 generator_parameters={
-"md5": "9e04948eb0f5cd1ac5bce9e5dcf62d50"
+"md5": "01665fdf78a3667e236fc50f19a1be76"
 }
 
 [deps]

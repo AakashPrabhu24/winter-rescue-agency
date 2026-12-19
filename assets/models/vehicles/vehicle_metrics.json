@@ -1,0 +1,67 @@
+{
+  "rescue_car": {
+    "size_godot": [
+      2.219,
+      1.941,
+      5.416
+    ],
+    "wheels": {
+      "Wheel_FL": {
+        "godot_pos": [
+          -0.838,
+          0.409,
+          -1.842
+        ],
+        "radius": 0.409,
+        "width": 0.274
+      },
+      "Wheel_FR": {
+        "godot_pos": [
+          0.838,
+          0.409,
+          -1.842
+        ],
+        "radius": 0.409,
+        "width": 0.274
+      },
+      "Wheel_RL": {
+        "godot_pos": [
+          -0.838,
+          0.409,
+          1.43
+        ],
+        "radius": 0.409,
+        "width": 0.274
+      },
+      "Wheel_RR": {
+        "godot_pos": [
+          0.838,
+          0.409,
+          1.43
+        ],
+        "radius": 0.409,
+        "width": 0.274
+      }
+    },
+    "faces_total": 67933
+  },
+  "rescue_heli": {
+    "size_godot": [
+      10.553,
+      3.632,
+      12.443
+    ],
+    "main_rotor_hub_godot": [
+      -0.02,
+      3.427,
+      -1.378
+    ],
+    "main_rotor_diameter": 10.553,
+    "tail_rotor_hub_godot": [
+      -0.042,
+      1.746,
+      5.185
+    ],
+    "faces_total": 40975
+  }
+}

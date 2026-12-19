@@ -8,6 +8,8 @@ radius = 0.4
 height = 1.8
 
 [node name="FPSPlayer" type="CharacterBody3D"]
+collision_layer = 4
+collision_mask = 3
 script = ExtResource("1_fps")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
@@ -25,7 +27,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.72, -0.15)
 [node name="FirstPersonCamera" type="Camera3D" parent="CameraPivot"]
 current = true
 near = 0.1
-far = 8000.0
+far = 4000.0
 
 [node name="ThirdPersonArm" type="SpringArm3D" parent="CameraPivot"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.55, 0.1, 0.12)
@@ -33,4 +35,4 @@ spring_length = 2.8
 margin = 0.25
 
 [node name="ThirdPersonCamera" type="Camera3D" parent="CameraPivot/ThirdPersonArm"]
-far = 8000.0
+far = 4000.0

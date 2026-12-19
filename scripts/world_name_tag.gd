@@ -1,0 +1,166 @@
+class_name WorldNameTag
+extends Node3D
+
+## Crisp billboarded 3D world-space name tag with translucent dark rounded pill backing,
+## optional subtitle, smooth distance fade, and live distance counter for vehicles/landmarks.
+
+@export var title_text: String = ""
+@export var subtitle_text: String = ""
+@export var accent_color: Color = Color(0.42, 0.84, 1.0)
+@export var fade_start: float = 16.0
+@export var fade_end: float = 42.0
+@export var show_distance: bool = false
+@export var always_through_walls: bool = false
+@export var close_only: bool = false # Used for dropped/bed items (< 4.5m)
+
+var _title_lbl: Label3D
+var _sub_lbl: Label3D
+var _bg_sprite: Sprite3D
+var _cam_check_timer: float = 0.0
+var _base_title: String = ""
+
+static var _pill_tex_cache: ImageTexture = null
+
+
+func _ready() -> void:
+	_base_title = title_text
+	_build_visual()
+
+
+func configure(
+	p_title: String,
+	p_sub: String = "",
+	p_accent := Color(0.42, 0.84, 1.0),
+	p_fade_start := 16.0,
+	p_fade_end := 42.0,
+	p_show_dist := false,
+	p_through_walls := false,
+	p_close_only := false
+) -> void:
+	title_text = p_title
+	_base_title = p_title
+	subtitle_text = p_sub
+	accent_color = p_accent
+	fade_start = p_fade_start
+	fade_end = p_fade_end
+	show_distance = p_show_dist
+	always_through_walls = p_through_walls
+	close_only = p_close_only
+	if _title_lbl:
+		_refresh_text(0.0)
+
+
+func set_subtitle(sub: String) -> void:
+	subtitle_text = sub
+	if _sub_lbl:
+		_sub_lbl.text = sub
+		_sub_lbl.visible = sub != ""
+
+
+static func _get_pill_tex() -> ImageTexture:
+	if _pill_tex_cache != null:
+		return _pill_tex_cache
+	var w := 128
+	var h := 44
+	var r := 18.0
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y in range(h):
+		for x in range(w):
+			var dx := maxf(absf(float(x) - (w - 1) * 0.5) - ((w - 1) * 0.5 - r), 0.0)
+			var dy := maxf(absf(float(y) - (h - 1) * 0.5) - ((h - 1) * 0.5 - r), 0.0)
+			var dist := sqrt(dx * dx + dy * dy)
+			if dist <= r:
+				var edge_a := clampf((r - dist) * 1.4, 0.0, 1.0)
+				img.set_pixel(x, y, Color(0.06, 0.075, 0.11, 0.80 * edge_a))
+			else:
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
+	_pill_tex_cache = ImageTexture.create_from_image(img)
+	return _pill_tex_cache
+
+
+func _build_visual() -> void:
+	_bg_sprite = Sprite3D.new()
+	_bg_sprite.texture = _get_pill_tex()
+	_bg_sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_bg_sprite.no_depth_test = always_through_walls
+	_bg_sprite.shaded = false
+	_bg_sprite.pixel_size = 0.0085
+	_bg_sprite.render_priority = 4
+	add_child(_bg_sprite)
+
+	_title_lbl = Label3D.new()
+	_title_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_title_lbl.no_depth_test = always_through_walls
+	_title_lbl.shaded = false
+	_title_lbl.font_size = 34
+	_title_lbl.outline_size = 6
+	_title_lbl.outline_modulate = Color(0.02, 0.03, 0.05, 0.88)
+	_title_lbl.modulate = Color(0.97, 0.98, 1.0, 1.0)
+	_title_lbl.pixel_size = 0.0062
+	_title_lbl.position = Vector3(0.0, 0.10 if subtitle_text != "" else 0.0, 0.0)
+	_title_lbl.render_priority = 6
+	add_child(_title_lbl)
+
+	_sub_lbl = Label3D.new()
+	_sub_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_sub_lbl.no_depth_test = always_through_walls
+	_sub_lbl.shaded = false
+	_sub_lbl.font_size = 22
+	_sub_lbl.outline_size = 4
+	_sub_lbl.outline_modulate = Color(0.02, 0.03, 0.05, 0.85)
+	_sub_lbl.modulate = accent_color
+	_sub_lbl.pixel_size = 0.0054
+	_sub_lbl.position = Vector3(0.0, -0.14, 0.0)
+	_sub_lbl.render_priority = 6
+	add_child(_sub_lbl)
+
+	_refresh_text(0.0)
+
+
+func _refresh_text(dist: float) -> void:
+	if _title_lbl == null:
+		return
+	var txt := _base_title
+	if show_distance and dist > 6.0:
+		txt = "%s · %.0fm" % [_base_title, dist]
+	_title_lbl.text = txt
+	_sub_lbl.text = subtitle_text
+	_sub_lbl.visible = subtitle_text != ""
+	var char_w := maxf(txt.length(), subtitle_text.length() * 0.78)
+	if _bg_sprite:
+		_bg_sprite.scale = Vector3(clampf(char_w * 0.165, 1.4, 4.2), 1.65 if subtitle_text != "" else 1.05, 1.0)
+
+
+func _process(delta: float) -> void:
+	_cam_check_timer += delta
+	if _cam_check_timer < 0.08:
+		return
+	_cam_check_timer = 0.0
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var dist := global_position.distance_to(cam.global_position)
+	var alpha := 1.0
+	if close_only:
+		alpha = 1.0 if dist < fade_start else clampf(1.0 - (dist - fade_start) / maxf(0.1, fade_end - fade_start), 0.0, 1.0)
+	else:
+		if dist > fade_end:
+			alpha = 0.0
+		elif dist > fade_start:
+			alpha = clampf(1.0 - (dist - fade_start) / maxf(0.1, fade_end - fade_start), 0.0, 1.0)
+
+	visible = alpha > 0.03
+	if not visible:
+		return
+
+	if show_distance:
+		_refresh_text(dist)
+
+	if _title_lbl:
+		_title_lbl.modulate.a = alpha
+		_title_lbl.outline_modulate.a = alpha * 0.88
+	if _sub_lbl:
+		_sub_lbl.modulate = Color(accent_color.r, accent_color.g, accent_color.b, alpha)
+		_sub_lbl.outline_modulate.a = alpha * 0.85
+	if _bg_sprite:
+		_bg_sprite.modulate.a = alpha

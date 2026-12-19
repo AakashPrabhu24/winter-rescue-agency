@@ -1,0 +1,18 @@
+# Rescue Agency — Asset Credits
+
+## Existing Bundled Character Models (Reused for Playable Roster & Ambient NPCs)
+- **Playable Characters:** `Swat.glb`, `Business Man.glb` (existing project assets, CC0 / Quaternius-style rigged low-poly characters).
+- **Ambient Civilian NPCs:** `Beach Character.glb`, `Casual Character.glb`, `Farmer.glb`, `Hoodie Character.glb`, `Punk.glb`, `Worker.glb` (existing project assets, reused for town pedestrians, indoor/HQ staff, and AI traffic drivers).
+- **Removed:** `FireBrigade.glb` and `Medic.glb` removed per project cleanup.
+
+## Passenger Car Pack (Replaced All Ground Vehicles & AI Traffic)
+- This work is based on "Generic passenger car pack" (https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5) by Comrade1280 (https://sketchfab.com/comrade1280) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+- Stored locally under `assets/models/vehicles/passenger_car_pack/` and loaded via `scripts/car_pack_factory.gd` (Sedan, SUV, Pickup, Hatchback, Minivan, Offroad, Compact, Coupe, Sport, Wagon).
+
+## Rescue Agency HQ Walkable Interior
+- `scripts/hq_interior.gd` — Procedural lightweight structural interior shell (Main Lobby / Dispatch Room, Briefing Area, Garage Bay Access, entrance ramp, collisions, and warm interior lights) built directly inside `jp_rescue_centre.glb`. Original to this project.
+
+## Bundled Fonts
+- `assets/fonts/display_serif.ttf` (Palatino Linotype Bold — system font copy for local development preview).
+- `assets/fonts/ui_condensed.ttf` (Bahnschrift — system font copy for local development preview).
+  *(Note: For commercial redistribution, swap with open-license equivalents such as Cinzel / Barlow Condensed from Google Fonts.)*

@@ -2,7 +2,7 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cvpr3jjekum8t"
+uid="uid://c2rhxq8yrlook"
 path.s3tc="res://.godot/imported/rural_quonset_hut_1_Rural_Industrial_Walls_FLR_1_baseColor.jpg-87cee798d42bd947e3439f4746b6b3bd.s3tc.ctex"
 path.etc2="res://.godot/imported/rural_quonset_hut_1_Rural_Industrial_Walls_FLR_1_baseColor.jpg-87cee798d42bd947e3439f4746b6b3bd.etc2.ctex"
 metadata={
@@ -10,7 +10,7 @@ metadata={
 "vram_texture": true
 }
 generator_parameters={
-"md5": "a28f6afc7bfc4d40891e15799e902211"
+"md5": "76528e270b1058574e5ce11e7e90d608"
 }
 
 [deps]

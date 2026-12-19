@@ -2,7 +2,7 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://3b6qqaud37kw"
+uid="uid://drvro52p1qhru"
 path.s3tc="res://.godot/imported/rural_house_old_1_Material_39_baseColor.jpg-7e6b4060854e0522ac81a446a991598c.s3tc.ctex"
 path.etc2="res://.godot/imported/rural_house_old_1_Material_39_baseColor.jpg-7e6b4060854e0522ac81a446a991598c.etc2.ctex"
 metadata={
@@ -10,7 +10,7 @@ metadata={
 "vram_texture": true
 }
 generator_parameters={
-"md5": "2716eacef405d05634824a597500512f"
+"md5": "718b6ca1e85ca61eb7f96ca945e87e91"
 }
 
 [deps]

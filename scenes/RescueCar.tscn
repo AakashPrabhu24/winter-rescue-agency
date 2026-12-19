@@ -1,0 +1,216 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://scripts/rescue_car.gd" id="1_car"]
+[ext_resource type="Texture2D" path="res://assets/vfx/smoke_01.png" id="3_smoke"]
+
+[sub_resource type="BoxShape3D" id="BodyBox"]
+size = Vector3(2.05, 1.35, 5.15)
+
+[sub_resource type="BoxShape3D" id="InteractBox"]
+size = Vector3(5.6, 2.8, 7.6)
+
+[sub_resource type="BoxMesh" id="BrakeMesh"]
+size = Vector3(1.56, 0.07, 0.04)
+
+[sub_resource type="BoxMesh" id="RevMesh"]
+size = Vector3(0.45, 0.05, 0.04)
+
+[sub_resource type="BoxMesh" id="BarHalfMesh"]
+size = Vector3(0.44, 0.075, 0.16)
+
+[sub_resource type="ParticleProcessMaterial" id="SprayProc"]
+emission_shape = 1
+emission_sphere_radius = 0.18
+direction = Vector3(0, 0.35, 1)
+spread = 28.0
+initial_velocity_min = 2.5
+initial_velocity_max = 5.5
+gravity = Vector3(0, -6.0, 0)
+scale_min = 0.25
+scale_max = 0.65
+color = Color(0.92, 0.96, 1.0, 0.55)
+
+[sub_resource type="StandardMaterial3D" id="SprayMat"]
+transparency = 1
+shading_mode = 0
+billboard_mode = 3
+albedo_texture = ExtResource("3_smoke")
+vertex_color_use_as_albedo = true
+
+[sub_resource type="QuadMesh" id="SprayQuad"]
+material = SubResource("SprayMat")
+size = Vector2(0.55, 0.55)
+
+[sub_resource type="ParticleProcessMaterial" id="ExhaustProc"]
+direction = Vector3(0, 0.25, 1)
+spread = 18.0
+initial_velocity_min = 0.6
+initial_velocity_max = 1.4
+gravity = Vector3(0, 0.8, 0)
+scale_min = 0.18
+scale_max = 0.45
+color = Color(0.82, 0.84, 0.88, 0.28)
+
+[sub_resource type="QuadMesh" id="ExhaustQuad"]
+material = SubResource("SprayMat")
+size = Vector2(0.32, 0.32)
+
+[node name="RescueCar" type="VehicleBody3D"]
+collision_layer = 2
+collision_mask = 1
+mass = 2100.0
+script = ExtResource("1_car")
+
+[node name="BodyCollider" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.32, -0.05)
+shape = SubResource("BodyBox")
+
+[node name="WheelFL" type="VehicleWheel3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.838, 0.409, -1.842)
+use_as_traction = true
+use_as_steering = true
+wheel_radius = 0.409
+wheel_rest_length = 0.20
+wheel_friction_slip = 1.72
+suspension_travel = 0.26
+suspension_stiffness = 42.0
+suspension_max_force = 16000.0
+damping_compression = 2.8
+damping_relaxation = 3.6
+
+[node name="WheelFR" type="VehicleWheel3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.838, 0.409, -1.842)
+use_as_traction = true
+use_as_steering = true
+wheel_radius = 0.409
+wheel_rest_length = 0.20
+wheel_friction_slip = 1.72
+suspension_travel = 0.26
+suspension_stiffness = 42.0
+suspension_max_force = 16000.0
+damping_compression = 2.8
+damping_relaxation = 3.6
+
+[node name="WheelRL" type="VehicleWheel3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.838, 0.409, 1.43)
+use_as_traction = true
+wheel_radius = 0.409
+wheel_rest_length = 0.20
+wheel_friction_slip = 1.65
+suspension_travel = 0.26
+suspension_stiffness = 42.0
+suspension_max_force = 16000.0
+damping_compression = 2.8
+damping_relaxation = 3.6
+
+[node name="WheelRR" type="VehicleWheel3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.838, 0.409, 1.43)
+use_as_traction = true
+wheel_radius = 0.409
+wheel_rest_length = 0.20
+wheel_friction_slip = 1.65
+suspension_travel = 0.26
+suspension_stiffness = 42.0
+suspension_max_force = 16000.0
+damping_compression = 2.8
+damping_relaxation = 3.6
+
+[node name="InteractionZone" type="Area3D" parent="."]
+collision_layer = 0
+collision_mask = 5
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="InteractionZone"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.2, 0)
+shape = SubResource("InteractBox")
+
+[node name="ExitMarker" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.1, 1.0, -0.25)
+
+[node name="CameraPivot" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.85, 0)
+
+[node name="SpringArm3D" type="SpringArm3D" parent="CameraPivot"]
+collision_mask = 1
+spring_length = 7.4
+margin = 0.45
+
+[node name="ChaseCamera" type="Camera3D" parent="CameraPivot/SpringArm3D"]
+far = 4000.0
+
+[node name="CockpitCamera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.42, 1.56, -0.52)
+far = 4000.0
+
+[node name="SurfaceRay" type="RayCast3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.8, 0)
+target_position = Vector3(0, -1.8, 0)
+
+[node name="HeadlightL" type="SpotLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.992, 0.122, 0, -0.122, 0.992, -0.72, 1.02, -2.62)
+light_color = Color(1, 0.96, 0.88, 1)
+light_energy = 6.0
+spot_range = 38.0
+spot_angle = 34.0
+
+[node name="HeadlightR" type="SpotLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.992, 0.122, 0, -0.122, 0.992, 0.72, 1.02, -2.62)
+light_color = Color(1, 0.96, 0.88, 1)
+light_energy = 6.0
+spot_range = 38.0
+spot_angle = 34.0
+
+[node name="BrakeLights" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.05, 2.66)
+cast_shadow = 0
+mesh = SubResource("BrakeMesh")
+
+[node name="ReverseLights" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.94, 2.66)
+cast_shadow = 0
+mesh = SubResource("RevMesh")
+
+[node name="LightBarRed" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.26, 1.98, -0.20)
+cast_shadow = 0
+mesh = SubResource("BarHalfMesh")
+
+[node name="LightBarBlue" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.26, 1.98, -0.20)
+cast_shadow = 0
+mesh = SubResource("BarHalfMesh")
+
+[node name="SirenRed" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.4, 2.25, -0.22)
+light_color = Color(1, 0.1, 0.08, 1)
+light_energy = 4.5
+omni_range = 16.0
+
+[node name="SirenBlue" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.4, 2.25, -0.22)
+light_color = Color(0.12, 0.42, 1, 1)
+light_energy = 4.5
+omni_range = 16.0
+
+[node name="SprayRL" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.84, 0.22, 1.92)
+emitting = false
+amount = 24
+lifetime = 0.55
+process_material = SubResource("SprayProc")
+draw_pass_1 = SubResource("SprayQuad")
+
+[node name="SprayRR" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.84, 0.22, 1.92)
+emitting = false
+amount = 24
+lifetime = 0.55
+process_material = SubResource("SprayProc")
+draw_pass_1 = SubResource("SprayQuad")
+
+[node name="ExhaustSmoke" type="GPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.55, 0.42, 2.68)
+emitting = false
+amount = 14
+lifetime = 1.1
+process_material = SubResource("ExhaustProc")
+draw_pass_1 = SubResource("ExhaustQuad")

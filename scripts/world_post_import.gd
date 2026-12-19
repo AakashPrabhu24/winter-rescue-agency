@@ -28,12 +28,17 @@ func _post_import(scene: Node) -> Object:
 	return scene
 
 func _needs_collision(n: String) -> bool:
+	# Skip colliders for replaced/removed generic buildings (handled by world_buildings.gd)
+	if n.begins_with("HQ_Model_HQ_MainOffice") or n.begins_with("HQ_BaseStonePlinth") \
+		or n.begins_with("HQ_Model_HQ_CommandAnnex") or n.begins_with("HQ_Model_HQ_QuonsetHangar") \
+		or n.begins_with("HQ_Model_HQ_GarageBay") or n.begins_with("Town_Home_") \
+		or n.begins_with("Town_CivicCenter") or n.begins_with("HillHome_") or n.begins_with("Outpost_"):
+		return false
 	for p in [
 		"AlpineValleyTerrain", "Highway_", "Road_", "HQ_DrivewayRamp",
 		"TownStreet_", "BridgeDetail_", "SnowShed_", "UpperDamWall",
 		"HQ_CompoundPad", "HQ_Helipad_", "RemoteHelipad_", "Substation_Pad",
-		"HQ_BaseStonePlinth", "HQ_Model_", "Town_", "HillHome_", "Outpost_",
-		"Factory_", "PowerPlant_", "RiverDock_", "TownCurbs_", "Guardrail_",
+		"HQ_Model_", "Factory_", "PowerPlant_", "RiverDock_", "TownCurbs_", "Guardrail_",
 		"Boulder_", "WaterfallRock_"
 	]:
 		if n.begins_with(p):
@@ -141,19 +146,20 @@ func _attach_vfx(anchor: Node, root: Node) -> void:
 	var n := String(anchor.name)
 	var p: GPUParticles3D = null
 	if n.begins_with("VFX_ChimneySmoke_"):
-		p = _make_particle_base(PUFF_TEX, Color(0.84, 0.87, 0.90, 0.42), 20, 5.5, 1.4, 4.2, Vector3(1.2, 2.8, 0.4), 18.0, Vector3(0.4, 0.5, 0.1))
+		p = _make_particle_base(PUFF_TEX, Color(0.84, 0.87, 0.90, 0.42), 10, 4.5, 1.4, 4.2, Vector3(1.2, 2.8, 0.4), 18.0, Vector3(0.4, 0.5, 0.1))
 	elif n.begins_with("VFX_PowerSteam_"):
-		p = _make_particle_base(PUFF_TEX, Color(0.92, 0.95, 0.98, 0.58), 36, 6.5, 4.5, 11.0, Vector3(1.8, 5.2, 0.6), 24.0, Vector3(0.5, 0.9, 0.2))
+		p = _make_particle_base(PUFF_TEX, Color(0.92, 0.95, 0.98, 0.58), 16, 5.2, 4.5, 11.0, Vector3(1.8, 5.2, 0.6), 24.0, Vector3(0.5, 0.9, 0.2))
 	elif n.begins_with("VFX_StrandedSmoke_"):
-		p = _make_particle_base(SMOKE_TEX, Color(0.22, 0.22, 0.24, 0.72), 24, 4.0, 1.1, 3.8, Vector3(0.8, 3.2, 0.3), 22.0, Vector3(0.4, 0.8, 0.1))
+		p = _make_particle_base(SMOKE_TEX, Color(0.22, 0.22, 0.24, 0.72), 12, 3.6, 1.1, 3.8, Vector3(0.8, 3.2, 0.3), 22.0, Vector3(0.4, 0.8, 0.1))
 	elif n.begins_with("VFX_FlareSmoke_"):
-		p = _make_particle_base(SMOKE_TEX, Color(1.0, 0.18, 0.12, 0.82), 30, 4.8, 1.2, 4.6, Vector3(0.9, 4.0, 0.4), 16.0, Vector3(0.5, 0.9, 0.1))
+		p = _make_particle_base(SMOKE_TEX, Color(1.0, 0.18, 0.12, 0.82), 14, 4.0, 1.2, 4.6, Vector3(0.9, 4.0, 0.4), 16.0, Vector3(0.5, 0.9, 0.1))
 	elif n.begins_with("VFX_WaterfallMist_"):
-		p = _make_particle_base(PUFF_TEX, Color(0.90, 0.96, 1.0, 0.44), 56, 5.5, 22.0, 42.0, Vector3(0.0, 6.5, 0.0), 65.0, Vector3(0.0, 0.5, 0.0))
+		p = _make_particle_base(PUFF_TEX, Color(0.90, 0.96, 1.0, 0.44), 24, 4.5, 22.0, 42.0, Vector3(0.0, 6.5, 0.0), 65.0, Vector3(0.0, 0.5, 0.0))
 	elif n.begins_with("VFX_HeliRotorWash_"):
-		p = _make_particle_base(PUFF_TEX, Color(0.92, 0.96, 1.0, 0.26), 28, 1.8, 2.5, 6.5, Vector3(0.0, 0.5, 0.0), 88.0, Vector3(0.0, 0.2, 0.0))
+		p = _make_particle_base(PUFF_TEX, Color(0.92, 0.96, 1.0, 0.26), 14, 1.5, 2.5, 6.5, Vector3(0.0, 0.5, 0.0), 88.0, Vector3(0.0, 0.2, 0.0))
 	if p:
 		p.name = "Emitter_" + n
+		p.visibility_range_end = 280.0
 		anchor.add_child(p)
 		p.owner = root
 		_vfx_count += 1
@@ -161,22 +167,26 @@ func _attach_vfx(anchor: Node, root: Node) -> void:
 func _attach_light(anchor: Node, root: Node) -> void:
 	var n := String(anchor.name)
 	var l := OmniLight3D.new()
+	l.shadow_enabled = false
+	l.distance_fade_enabled = true
+	l.distance_fade_begin = 85.0
+	l.distance_fade_length = 35.0
 	if n.begins_with("Light_StreetLamp_"):
 		l.light_color = Color(1.0, 0.76, 0.42)
-		l.light_energy = 3.2
-		l.omni_range = 28.0
+		l.light_energy = 2.8
+		l.omni_range = 24.0
 	elif n.begins_with("Light_Helipad_"):
 		l.light_color = Color(1.0, 0.88, 0.65)
-		l.light_energy = 5.0
-		l.omni_range = 42.0
+		l.light_energy = 4.2
+		l.omni_range = 36.0
 	elif n.begins_with("Light_Flare_"):
 		l.light_color = Color(1.0, 0.18, 0.12)
-		l.light_energy = 4.5
-		l.omni_range = 22.0
+		l.light_energy = 3.8
+		l.omni_range = 20.0
 	else:
 		l.light_color = Color(1.0, 0.72, 0.38)
-		l.light_energy = 2.5
-		l.omni_range = 18.0
+		l.light_energy = 2.2
+		l.omni_range = 16.0
 	l.name = "Omni_" + n
 	anchor.add_child(l)
 	l.owner = root

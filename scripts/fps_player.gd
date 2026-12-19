@@ -79,9 +79,11 @@ func _ready() -> void:
 			collision_shape.position.y = standing_height * 0.5
 
 	if third_person_arm:
+		# Strictly collide with world/terrain layer (1) only — never clip inside player (4) or vehicles (2)
+		third_person_arm.collision_mask = 1
 		third_person_arm.add_excluded_object(get_rid())
-		third_person_arm.margin = 0.25
-		third_person_arm.spring_length = 2.8
+		third_person_arm.margin = 0.35
+		third_person_arm.spring_length = 3.2
 
 	_stand_check_shape = CapsuleShape3D.new()
 	_stand_check_shape.radius = 0.36
@@ -125,7 +127,6 @@ func _configure_character_meshes(node: Node) -> void:
 		var mesh_inst := node as MeshInstance3D
 		if mesh_inst.name.ends_with("_Head") or mesh_inst.name == "Sphere" or mesh_inst.name == "Cylinder":
 			_swat_head_mesh = mesh_inst
-			# Hide head in first person by default
 			mesh_inst.visible = _is_third_person
 		elif mesh_inst.name in ["Swat_Body", "Swat_Legs", "Swat_Feet"]:
 			mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -137,20 +138,32 @@ func _build_sprint_hud() -> void:
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
 
+	var card := PanelContainer.new()
+	card.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	card.offset_left = 20.0
+	card.offset_right = 278.0
+	card.offset_top = -72.0
+	card.offset_bottom = -18.0
+	card.add_theme_stylebox_override(
+		"panel",
+		RescueUITheme.make_rounded_glass(Color(0.065, 0.08, 0.115, 0.80), Color(0.84, 0.90, 1.0, 0.20), 14, 14, 8)
+	)
+	canvas.add_child(card)
+
 	var vbox := VBoxContainer.new()
-	vbox.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	vbox.position = Vector2(24, -70)
-	canvas.add_child(vbox)
+	vbox.add_theme_constant_override("separation", 5)
+	card.add_child(vbox)
 
 	var lbl := Label.new()
-	lbl.text = "Sprint [Shift] | Crouch [Ctrl] | View [V]"
+	lbl.text = "Sprint [Shift] · Crouch [Ctrl] · View [V]"
+	lbl.add_theme_font_size_override("font_size", 10)
+	lbl.add_theme_color_override("font_color", Color(0.82, 0.86, 0.92))
 	vbox.add_child(lbl)
 
-	_stamina_bar = ProgressBar.new()
+	_stamina_bar = RescueUITheme.make_rounded_progress_bar(Color(0.42, 0.82, 0.98), 7)
 	_stamina_bar.min_value = 0.0
 	_stamina_bar.max_value = 100.0
 	_stamina_bar.value = 100.0
-	_stamina_bar.custom_minimum_size = Vector2(240, 18)
 	vbox.add_child(_stamina_bar)
 
 
@@ -176,21 +189,28 @@ func _is_mouse_captured() -> bool:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if get_tree().paused:
+		return
 	if event is InputEventMouseMotion and _is_mouse_captured():
-		rotate_y(-event.relative.x * mouse_sensitivity)
+		var sens := mouse_sensitivity
+		if has_node("/root/CursorGuard"):
+			sens = get_node("/root/CursorGuard").mouse_sensitivity
+		rotate_y(-event.relative.x * sens)
+		var min_pitch := deg_to_rad(-60.0) if _is_third_person else deg_to_rad(-80.0)
+		var max_pitch := deg_to_rad(75.0) if _is_third_person else deg_to_rad(80.0)
 		camera_pivot.rotation.x = clampf(
-			camera_pivot.rotation.x - event.relative.y * mouse_sensitivity,
-			-deg_to_rad(82.0),
-			deg_to_rad(80.0)
+			camera_pivot.rotation.x - event.relative.y * sens,
+			min_pitch,
+			max_pitch
 		)
 	elif event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_ESCAPE:
-			_mouse_captured = not _is_mouse_captured()
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if _mouse_captured else Input.MOUSE_MODE_VISIBLE
-			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_V:
+		if event.is_action_pressed("veh_cam_toggle") or event.keycode == KEY_V:
 			toggle_perspective()
 			get_viewport().set_input_as_handled()
+
+
+func restore_camera_state() -> void:
+	_apply_perspective()
 
 
 func _physics_process(delta: float) -> void:

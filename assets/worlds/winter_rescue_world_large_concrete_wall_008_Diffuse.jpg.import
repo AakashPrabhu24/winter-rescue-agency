@@ -2,25 +2,23 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://w3a347gx3brp"
-path.s3tc="res://.godot/imported/winter_rescue_world_large_concrete_wall_008_Diffuse.jpg-830a6e42ed5efe49188daddd9e5a2765.s3tc.ctex"
-path.etc2="res://.godot/imported/winter_rescue_world_large_concrete_wall_008_Diffuse.jpg-830a6e42ed5efe49188daddd9e5a2765.etc2.ctex"
+uid="uid://0b0djlt13sq7"
+path="res://.godot/imported/winter_rescue_world_large_concrete_wall_008_Diffuse.jpg-830a6e42ed5efe49188daddd9e5a2765.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 generator_parameters={
-"md5": "51ed4d01260f9cb0306d07a9736b4010"
+"md5": "a7dc7f58e941703703d4364de11d1c4c"
 }
 
 [deps]
 
 source_file="res://assets/worlds/winter_rescue_world_large_concrete_wall_008_Diffuse.jpg"
-dest_files=["res://.godot/imported/winter_rescue_world_large_concrete_wall_008_Diffuse.jpg-830a6e42ed5efe49188daddd9e5a2765.s3tc.ctex", "res://.godot/imported/winter_rescue_world_large_concrete_wall_008_Diffuse.jpg-830a6e42ed5efe49188daddd9e5a2765.etc2.ctex"]
+dest_files=["res://.godot/imported/winter_rescue_world_large_concrete_wall_008_Diffuse.jpg-830a6e42ed5efe49188daddd9e5a2765.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=0
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
@@ -45,4 +43,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=0
+detect_3d/compress_to=1
