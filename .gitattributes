@@ -1,1 +1,2 @@
 assets/worlds/winter_rescue_world_large.glb filter=lfs diff=lfs merge=lfs -text
+releases/*.zip filter=lfs diff=lfs merge=lfs -text

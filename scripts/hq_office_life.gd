@@ -19,6 +19,7 @@ const STAFF_MODELS: Array[String] = [
 
 const FLOOR0 := 0.52
 const FLOOR1 := 4.22
+const SeatedPose := preload("res://scripts/office_seated_pose.gd")
 
 var _player: Node3D
 var _receptionist: Node3D
@@ -27,6 +28,11 @@ var _walkers: Array[Dictionary] = []
 var _elapsed: float = 0.0
 var _audio: AudioStreamPlayer3D
 @export var web_perf_mode: bool = false
+static var _cached_ambient_wav: AudioStreamWAV = null
+
+
+func _ready() -> void:
+	_get_or_bake_ambient_wav()
 
 
 func _is_web_perf() -> bool:
@@ -64,6 +70,8 @@ func apply_web_perf_mode(enabled: bool = true) -> void:
 func build(player: Node3D, day_night: DayNightSystem = null, hq_root: Node3D = null) -> void:
 	_player = player
 	_add_warm_interior_lights(day_night)
+	if hq_root:
+		_orient_office_monitors(hq_root)
 	_spawn_seated_workers(hq_root)
 	_spawn_roaming_staff(hq_root)
 	_setup_ambient_office_audio()
@@ -156,6 +164,33 @@ func _spawn_receptionist() -> void:
 	_receptionist = holder
 
 
+func _orient_office_monitors(hq_root: Node3D) -> void:
+	var seats: Array[Vector3] = []
+	for i in range(1, 9):
+		var anchor := hq_root.find_child("Anchor_OfficeSeat_%02d" % i, true, false) as Node3D
+		if anchor:
+			seats.append(anchor.global_position)
+	for node in hq_root.find_children("*", "Node3D", true, false):
+		var screen := node as Node3D
+		var label := String(screen.name).to_lower().replace("_", " ")
+		if not String(screen.name).begins_with("OP_") or "computer screen" not in label:
+			continue
+		var nearest := Vector3.ZERO
+		var distance := 2.3
+		for seat in seats:
+			var d := seat.distance_to(screen.global_position)
+			if d < distance:
+				distance = d
+				nearest = seat
+		if distance >= 2.3:
+			continue
+		var toward_seat := nearest - screen.global_position
+		toward_seat.y = 0.0
+		# The imported screen glass faces local -Z.
+		if (-screen.global_basis.z).dot(toward_seat) < 0.0:
+			screen.rotate_y(PI)
+
+
 func _spawn_seated_workers(hq_root: Node3D = null) -> void:
 	var seats: Array[Dictionary] = []
 	if hq_root:
@@ -178,12 +213,13 @@ func _spawn_seated_workers(hq_root: Node3D = null) -> void:
 		holder.rotation_degrees = Vector3(0.0, float(s["yaw"]), 0.0)
 		var m := _spawn_character_model(STAFF_MODELS[int(s["model"]) % STAFF_MODELS.size()])
 		if m:
-			# Keep feet flush on top of floor slab (never sink through ceiling into room below!)
-			m.position = Vector3(0.0, 0.0, 0.0)
+			# Put the hips on the chair cushion; the bent legs stay above the floor.
+			m.position = Vector3(0.0, -0.32, 0.0)
 			m.scale = Vector3(0.95, 0.92, 0.95)
 			holder.add_child(m)
-			_play_clip(m, "Idle")
 		add_child(holder)
+		if m:
+			SeatedPose.apply(m, holder.global_basis.z.normalized())
 		_seated_staff.append({"node": holder, "base_y": (s["pos"] as Vector3).y, "base_yaw": float(s["yaw"]), "phase": float(i) * 1.37})
 
 
@@ -219,15 +255,45 @@ func _spawn_roaming_staff(hq_root: Node3D = null) -> void:
 		_walkers.append({"node": holder, "wps": wps, "idx": 1, "spd": float(r["spd"]), "wait": 0.0, "model": m})
 
 
+static func _get_or_bake_ambient_wav() -> AudioStreamWAV:
+	if _cached_ambient_wav != null:
+		return _cached_ambient_wav
+	const MIX_RATE := 22050
+	const DURATION_SEC := 2.0
+	var sample_count := int(MIX_RATE * DURATION_SEC)
+	var pcm := PackedByteArray()
+	pcm.resize(sample_count * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 40409
+	var lp := 0.0
+	for i in range(sample_count):
+		var phase := float(i) / float(sample_count)
+		# Smoothly looping soft office room tone + faint HVAC hum + gentle murmur modulation
+		var env := 0.4 + 0.6 * absf(sin(phase * TAU * 2.0))
+		var white := rng.randf_range(-0.04, 0.04)
+		lp = lerpf(lp, white, 0.18)
+		var hum := sin(phase * TAU * 120.0) * 0.006 + sin(phase * TAU * 240.0) * 0.002
+		var v := clampf((lp * env) + hum, -0.95, 0.95)
+		var s16 := clampi(int(round(v * 32767.0)), -32768, 32767)
+		pcm.encode_s16(i * 2, s16)
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = MIX_RATE
+	wav.stereo = false
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = sample_count
+	wav.data = pcm
+	_cached_ambient_wav = wav
+	return wav
+
+
 func _setup_ambient_office_audio() -> void:
-	# Soft spatialized procedural office room tone + subtle keyboard clatter
-	var gen := AudioStreamGenerator.new()
-	gen.mix_rate = 22050.0
-	gen.buffer_length = 0.25
+	# Pre-baked looping AudioStreamWAV (zero per-frame GDScript PCM synthesis & WebGL-sampleable)
 	_audio = AudioStreamPlayer3D.new()
 	_audio.name = "HQAmbientAudio"
 	_audio.position = Vector3(5.0, 2.2, 1.5)
-	_audio.stream = gen
+	_audio.stream = _get_or_bake_ambient_wav()
 	_audio.unit_size = 9.0
 	_audio.max_distance = 24.0
 	_audio.volume_db = -22.0
@@ -254,12 +320,15 @@ func _set_staff_anims_paused(paused: bool) -> void:
 		if is_instance_valid(n):
 			nodes.append(n)
 	for holder in nodes:
+		holder.visible = not paused
 		for ap in holder.find_children("*", "AnimationPlayer", true, false):
 			var anim := ap as AnimationPlayer
 			if paused:
 				anim.pause()
 			elif anim.current_animation != "":
 				anim.play()
+	if _audio:
+		_audio.stream_paused = paused
 
 
 func _process(delta: float) -> void:
@@ -295,8 +364,8 @@ func _process(delta: float) -> void:
 		if not is_instance_valid(n):
 			continue
 		var ph := float(st["phase"])
-		n.position.y = float(st["base_y"]) + sin(_elapsed * 3.8 + ph) * 0.012
-		n.rotation_degrees.y = float(st["base_yaw"]) + sin(_elapsed * 1.15 + ph) * 14.0
+		n.position.y = float(st["base_y"])
+		n.rotation_degrees.y = float(st["base_yaw"])
 
 	# Patrol indoor staff along walkways
 	for w in _walkers:
@@ -321,12 +390,3 @@ func _process(delta: float) -> void:
 			n.rotation.y = lerp_angle(n.rotation.y, atan2(dir.x, dir.z), clampf(delta * 6.0, 0.0, 1.0))
 			if w["model"]:
 				_play_clip(w["model"], "Walk")
-
-	# Push subtle soft office noise / murmur into spatial AudioStreamGenerator buffer
-	if _audio and _audio.playing:
-		var pb := _audio.get_stream_playback() as AudioStreamGeneratorPlayback
-		if pb:
-			var frames := pb.get_frames_available()
-			for _i in range(mini(frames, 256)):
-				var s := randf_range(-0.04, 0.04) * (0.4 + 0.6 * absf(sin(_elapsed * 2.2)))
-				pb.push_frame(Vector2(s, s))
