@@ -26,6 +26,39 @@ var _seated_staff: Array[Dictionary] = []
 var _walkers: Array[Dictionary] = []
 var _elapsed: float = 0.0
 var _audio: AudioStreamPlayer3D
+@export var web_perf_mode: bool = false
+
+
+func _is_web_perf() -> bool:
+	return OS.has_feature("web") or web_perf_mode
+
+
+func get_npc_count() -> int:
+	var count: int = 1 if is_instance_valid(_receptionist) else 0
+	for st in _seated_staff:
+		if is_instance_valid(st.get("node")):
+			count += 1
+	for w in _walkers:
+		if is_instance_valid(w.get("node")):
+			count += 1
+	return count
+
+
+func apply_web_perf_mode(enabled: bool = true) -> void:
+	web_perf_mode = enabled
+	if not enabled:
+		return
+	# Keep 1 Receptionist + up to 3 staff (2 seated + 1 roaming) <= 4 total indoor NPCs
+	while _seated_staff.size() > 2:
+		var st: Dictionary = _seated_staff.pop_back()
+		var n: Node = st.get("node") as Node
+		if is_instance_valid(n):
+			n.queue_free()
+	while _walkers.size() > 1:
+		var w: Dictionary = _walkers.pop_back()
+		var n: Node = w.get("node") as Node
+		if is_instance_valid(n):
+			n.queue_free()
 
 
 func build(player: Node3D, day_night: DayNightSystem = null) -> void:
@@ -72,7 +105,7 @@ func _spawn_character_model(model_path: String) -> Node3D:
 	if packed == null:
 		return null
 	var inst := packed.instantiate() as Node3D
-	var is_web: bool = OS.has_feature("web")
+	var is_web: bool = _is_web_perf()
 	for mi in inst.find_children("*", "MeshInstance3D", true, false):
 		var m_inst := mi as MeshInstance3D
 		m_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -119,7 +152,8 @@ func _spawn_seated_workers() -> void:
 		# Upper Floor Director desk (Blender (2.0, 3.55, 4.22) -> Godot (2.0, 4.22, -3.55))
 		{"pos": Vector3(2.0, FLOOR1, -3.55), "yaw": 0.0, "model": 0},
 	]
-	for i in range(seats.size()):
+	var max_seated: int = 2 if _is_web_perf() else seats.size()
+	for i in range(mini(seats.size(), max_seated)):
 		var s: Dictionary = seats[i]
 		var holder := Node3D.new()
 		holder.name = "HQ_SeatedWorker_%d" % i
@@ -147,7 +181,8 @@ func _spawn_roaming_staff() -> void:
 		# Upper floor briefing walkway
 		{"wps": [Vector3(7.5, FLOOR1, -2.2), Vector3(4.0, FLOOR1, -2.2), Vector3(4.0, FLOOR1, 5.8), Vector3(7.5, FLOOR1, 5.8)], "model": 4, "spd": 1.30},
 	]
-	for i in range(routes.size()):
+	var max_walkers: int = 1 if _is_web_perf() else routes.size()
+	for i in range(mini(routes.size(), max_walkers)):
 		var r: Dictionary = routes[i]
 		var wps: Array = r["wps"]
 		var holder := Node3D.new()

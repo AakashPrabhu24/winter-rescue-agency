@@ -22,6 +22,7 @@ config/features=PackedStringArray("4.8", "GL Compatibility")
 
 GameState="*res://scripts/game_state.gd"
 CursorGuard="*res://scripts/cursor_guard.gd"
+NetworkManager="*res://scripts/network_manager.gd"
 
 [display]
 

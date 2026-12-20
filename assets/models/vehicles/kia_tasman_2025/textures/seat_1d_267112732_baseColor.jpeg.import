@@ -3,19 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://gltvbatbirj3"
-path="res://.godot/imported/seat_1d_267112732_baseColor.jpeg-952ee82ba46e5a6f0ea0dd555a24f558.ctex"
+path.s3tc="res://.godot/imported/seat_1d_267112732_baseColor.jpeg-952ee82ba46e5a6f0ea0dd555a24f558.s3tc.ctex"
+path.etc2="res://.godot/imported/seat_1d_267112732_baseColor.jpeg-952ee82ba46e5a6f0ea0dd555a24f558.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/models/vehicles/kia_tasman_2025/textures/seat_1d_267112732_baseColor.jpeg"
-dest_files=["res://.godot/imported/seat_1d_267112732_baseColor.jpeg-952ee82ba46e5a6f0ea0dd555a24f558.ctex"]
+dest_files=["res://.godot/imported/seat_1d_267112732_baseColor.jpeg-952ee82ba46e5a6f0ea0dd555a24f558.s3tc.ctex", "res://.godot/imported/seat_1d_267112732_baseColor.jpeg-952ee82ba46e5a6f0ea0dd555a24f558.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=512
 detect_3d/compress_to=1

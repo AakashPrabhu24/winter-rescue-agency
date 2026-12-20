@@ -154,6 +154,99 @@ var _debrief_stats_lbl: Label = null
 var _debrief_open: bool = false
 
 var _elapsed: float = 0.0
+@export var web_perf_mode: bool = false
+
+
+func _is_web_perf() -> bool:
+	return OS.has_feature("web") or web_perf_mode
+
+
+func apply_web_perf_mode(enabled: bool = true) -> void:
+	web_perf_mode = enabled
+	if _snow_fx and _base_snow_amount > 0:
+		var mult: float = 0.5 if _is_web_perf() else 1.0
+		_snow_fx.amount = maxi(1, int(round(float(_base_snow_amount) * mult)))
+
+
+func _is_multiplayer_active() -> bool:
+	var gs: Node = get_node_or_null("/root/GameState") if is_inside_tree() else null
+	return gs != null and bool(gs.get("multiplayer_active"))
+
+
+func _is_multiplayer_host() -> bool:
+	var gs: Node = get_node_or_null("/root/GameState") if is_inside_tree() else null
+	return gs != null and bool(gs.get("is_host"))
+
+
+func _get_local_player_id() -> String:
+	var gs: Node = get_node_or_null("/root/GameState") if is_inside_tree() else null
+	return String(gs.get("player_id")) if gs != null else ""
+
+
+func _get_network_manager() -> Node:
+	if not is_inside_tree():
+		return null
+	return get_node_or_null("/root/NetworkManager")
+
+
+func _serialize_variant(v: Variant) -> Variant:
+	if v is Vector3:
+		var v3: Vector3 = v as Vector3
+		return [v3.x, v3.y, v3.z]
+	if v is Vector2:
+		var v2: Vector2 = v as Vector2
+		return [v2.x, v2.y]
+	if v is Dictionary:
+		var out_d: Dictionary = {}
+		var d: Dictionary = v as Dictionary
+		for k in d.keys():
+			out_d[k] = _serialize_variant(d[k])
+		return out_d
+	if v is Array:
+		var out_a: Array = []
+		var a: Array = v as Array
+		for item in a:
+			out_a.append(_serialize_variant(item))
+		return out_a
+	return v
+
+
+func _serialize_mission_dict(d: Dictionary) -> Dictionary:
+	return _serialize_variant(d) as Dictionary
+
+
+func _deserialize_vec3(v: Variant, fallback: Vector3 = Vector3.ZERO) -> Vector3:
+	if v is Vector3:
+		return v as Vector3
+	if v is Array and (v as Array).size() >= 3:
+		var arr: Array = v as Array
+		return Vector3(float(arr[0]), float(arr[1]), float(arr[2]))
+	return fallback
+
+
+func _deserialize_vec2(v: Variant, fallback: Vector2 = Vector2.ZERO) -> Vector2:
+	if v is Vector2:
+		return v as Vector2
+	if v is Array and (v as Array).size() >= 2:
+		var arr: Array = v as Array
+		return Vector2(float(arr[0]), float(arr[1]))
+	return fallback
+
+
+func _deserialize_mission_dict(raw: Dictionary) -> Dictionary:
+	var out: Dictionary = raw.duplicate(true)
+	for k in ["world_pos", "victim_pos", "truck_stop_pos", "drone_pos", "avalanche_pos"]:
+		if out.has(k):
+			out[k] = _deserialize_vec3(out[k])
+	if out.has("victim_coords"):
+		out["victim_coords"] = _deserialize_vec2(out["victim_coords"])
+	if out.has("remaining_victims") and out["remaining_victims"] is Array:
+		var rv_out: Array[Dictionary] = []
+		for item in (out["remaining_victims"] as Array):
+			if item is Dictionary:
+				rv_out.append(_deserialize_mission_dict(item as Dictionary))
+		out["remaining_victims"] = rv_out
+	return out
 
 
 func setup(player: Node3D, car: Node3D, day_night: DayNightSystem, snow_fx: GPUParticles3D, atmosphere_fx: Node = null, foliage: Node = null) -> void:
@@ -229,6 +322,7 @@ func open_dispatch_computer() -> void:
 func toggle_dispatch_board(force_state: Variant = null) -> void:
 	if _board_panel == null:
 		return
+	var prev_open: bool = _board_open
 	_board_open = (not _board_open) if force_state == null else bool(force_state)
 	_board_panel.visible = _board_open
 	if _board_open:
@@ -240,13 +334,17 @@ func toggle_dispatch_board(force_state: Variant = null) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		if prev_open and _is_multiplayer_active():
+			var nm: Node = _get_network_manager()
+			if nm and nm.has_method("send_dispatch_event"):
+				nm.call("send_dispatch_event", "stand_up", {"mission_key": String(active_mission.get("mission_key", ""))})
 
 
-func accept_incoming_call() -> void:
+func _accept_incoming_call_local() -> bool:
 	if not mission_active:
-		return
+		return false
 	if call_accepted:
-		return
+		return false
 	call_accepted = true
 	_alert_blink_active = false
 	_ring_tone_timer = 0.0
@@ -256,11 +354,11 @@ func accept_incoming_call() -> void:
 		String(active_mission["primary_id"]),
 		String(active_mission["title"]),
 		String(active_mission["clue_area"]),
-		active_mission["world_pos"] as Vector3,
-		active_mission["victim_pos"] as Vector3,
-		active_mission["truck_stop_pos"] as Vector3,
+		_deserialize_vec3(active_mission.get("world_pos", Vector3.ZERO)),
+		_deserialize_vec3(active_mission.get("victim_pos", Vector3.ZERO)),
+		_deserialize_vec3(active_mission.get("truck_stop_pos", Vector3.ZERO)),
 		String(active_mission["fallback_caller"]),
-		String(active_mission["call_transcript"])
+		String(active_mission.get("call_transcript", active_mission.get("fallback_message", "")))
 	)
 	_apply_mission_modifiers(active_mission)
 	initial_route_dist = maxf(60.0, _get_actor_pos().distance_to(active_victim_pos))
@@ -271,19 +369,33 @@ func accept_incoming_call() -> void:
 	], Color(0.32, 0.94, 0.62), 6.0)
 	mission_changed.emit(active_mission)
 	mission_stage_changed.emit(rescue_stage, 0.0)
+	return true
+
+
+func accept_incoming_call() -> void:
+	if not _accept_incoming_call_local():
+		return
+	if _is_multiplayer_active():
+		var nm: Node = _get_network_manager()
+		if nm and nm.has_method("send_dispatch_event"):
+			nm.call("send_dispatch_event", "accept_call", _serialize_mission_dict(active_mission))
 
 
 func forward_call_to_field_team() -> void:
 	if not mission_active:
 		return
 	if not call_accepted:
-		accept_incoming_call()
+		_accept_incoming_call_local()
 	call_forwarded = true
 	_refresh_board_preview()
 	var tools_str: String = _format_recommended_tools()
 	_show_alert("BRIEF FORWARDED TO FIELD TEAM · %s · TOOLS: %s" % [
 		active_victim_sector.to_upper(), tools_str
 	], Color(0.38, 0.86, 1.0), 5.5)
+	if _is_multiplayer_active():
+		var nm: Node = _get_network_manager()
+		if nm and nm.has_method("send_dispatch_event"):
+			nm.call("send_dispatch_event", "forward_call", _serialize_mission_dict(active_mission))
 
 
 func dispatch_next_mission() -> Dictionary:
@@ -343,6 +455,10 @@ func trigger_avalanche_event() -> Dictionary:
 		String(m["mission_key"]), active_victim_title, active_victim_sector,
 		snow_hits_required, ice_hits_required, MissionGenerator.format_inr(int(m["reward_amount"]))
 	])
+	if _is_multiplayer_active():
+		var nm: Node = _get_network_manager()
+		if nm and nm.has_method("send_dispatch_event"):
+			nm.call("send_dispatch_event", "incoming_call", _serialize_mission_dict(m))
 	return m
 
 
@@ -386,6 +502,7 @@ func apply_tool_hit(item_id: String, action: String, hit_pos: Vector3) -> Dictio
 				result["message"] = "Clearing Snow: %d%%" % int(round(snow_progress * 100.0))
 			_update_stage_hud()
 			mission_stage_changed.emit(rescue_stage, snow_progress)
+			_broadcast_mission_state()
 		else:
 			result["message"] = "Equip Snow Spade to clear heavy avalanche snow!"
 			_show_alert("USE SNOW SPADE [LMB] TO CLEAR SNOW FIRST", Color(1.0, 0.72, 0.28), 2.5)
@@ -412,6 +529,7 @@ func apply_tool_hit(item_id: String, action: String, hit_pos: Vector3) -> Dictio
 				result["message"] = "Breaking Ice/Debris: %d%%" % int(round(ice_progress * 100.0))
 			_update_stage_hud()
 			mission_stage_changed.emit(rescue_stage, ice_progress)
+			_broadcast_mission_state()
 		else:
 			result["message"] = "Use Pickaxe, Sledge Hammer, or Crowbar to break ice debris!"
 			_show_alert("USE PICKAXE / SLEDGE / CROWBAR ON ICE DEBRIS", Color(0.45, 0.86, 1.0), 2.5)
@@ -440,6 +558,7 @@ func try_interact_victim(player_pos: Vector3) -> Dictionary:
 		_update_badge_ui()
 		_show_alert("%s STABILIZED! RETURN TO HQ HELIPAD (-10, 36.8, -27)!" % active_victim_caller.to_upper(), Color(0.32, 0.96, 0.58), 6.5)
 		mission_stage_changed.emit(rescue_stage, 1.0)
+		_broadcast_mission_state()
 		return {
 			"ok": true,
 			"status": "secured",
@@ -893,7 +1012,7 @@ func _spawn_impact_particles(pos: Vector3, tint: Color, amount: int, speed: floa
 	var p := GPUParticles3D.new()
 	p.one_shot = true
 	p.explosiveness = 0.88
-	p.amount = amount
+	p.amount = maxi(1, int(round(float(amount) * (0.5 if _is_web_perf() else 1.0))))
 	p.lifetime = 1.4
 	p.position = pos
 
@@ -955,7 +1074,8 @@ func _apply_mission_modifiers(m: Dictionary) -> void:
 		_day_night.set_weather_modifiers(fog_mult, has_squall, has_blizzard)
 
 	if _snow_fx:
-		_snow_fx.amount = clampi(int(round(_base_snow_amount * (0.75 + wind * 0.95))), 120, 640)
+		var base_amt: int = clampi(int(round(_base_snow_amount * (0.75 + wind * 0.95))), 120, 640)
+		_snow_fx.amount = maxi(1, int(round(float(base_amt) * (0.5 if _is_web_perf() else 1.0))))
 		var pm: ParticleProcessMaterial = _snow_fx.process_material as ParticleProcessMaterial
 		if pm:
 			pm.initial_velocity_min = 3.5 + wind * 3.2
@@ -1018,6 +1138,8 @@ func _get_actor_pos() -> Vector3:
 
 
 func _complete_current_victim() -> void:
+	if not mission_active:
+		return
 	if active_remaining.size() > 0:
 		var next_v: Dictionary = active_remaining.pop_front()
 		active_stage_idx += 1
@@ -1029,9 +1151,9 @@ func _complete_current_victim() -> void:
 			String(next_v["id"]),
 			String(next_v["title"]),
 			String(next_v["clue_area"]),
-			next_v["world_pos"] as Vector3,
-			next_v["victim_pos"] as Vector3,
-			next_v["truck_stop_pos"] as Vector3,
+			_deserialize_vec3(next_v.get("world_pos", Vector3.ZERO)),
+			_deserialize_vec3(next_v.get("victim_pos", Vector3.ZERO)),
+			_deserialize_vec3(next_v.get("truck_stop_pos", Vector3.ZERO)),
 			String(next_v["caller"]),
 			String(next_v["message"])
 		)
@@ -1041,6 +1163,8 @@ func _complete_current_victim() -> void:
 		_show_alert("VICTIM 1 DELIVERED! SECOND AVALANCHE AT %s (%s)!" % [
 			String(next_v["clue_area"]).to_upper(), String(next_v["title"]).to_upper()
 		], Color(1.0, 0.78, 0.24), 6.0)
+		mission_stage_changed.emit(rescue_stage, 0.0)
+		_broadcast_mission_state({"next_victim": _serialize_mission_dict(next_v)})
 		return
 
 	var reward: int = int(active_mission.get("reward_amount", 15000))
@@ -1050,6 +1174,7 @@ func _complete_current_victim() -> void:
 	MissionGenerator.save_progress(progress)
 
 	var finished_mission: Dictionary = active_mission.duplicate()
+	var elapsed_final: float = mission_elapsed
 	mission_active = false
 	call_accepted = false
 	call_forwarded = false
@@ -1065,6 +1190,31 @@ func _complete_current_victim() -> void:
 	_refresh_board_preview()
 	_open_debrief(finished_mission, reward, completed)
 	mission_completed.emit(finished_mission, reward)
+
+	if _is_multiplayer_active():
+		var nm: Node = _get_network_manager()
+		if nm and nm.has_method("send_mission_complete"):
+			var team_players: Array = []
+			var gs: Node = get_node_or_null("/root/GameState")
+			if gs and gs.get("lobby_players") is Dictionary:
+				for p_entry in (gs.get("lobby_players") as Dictionary).values():
+					if p_entry is Dictionary:
+						team_players.append({
+							"player_id": String(p_entry.get("player_id", "")),
+							"name": String(p_entry.get("name", "Responder")),
+							"role": String(p_entry.get("role", "rescuer")),
+						})
+			nm.call("send_mission_complete", {
+				"wave": int(finished_mission.get("wave", 1)),
+				"mission_key": String(finished_mission.get("mission_key", "")),
+				"title": String(finished_mission.get("title", "Avalanche Rescue")),
+				"sector": String(finished_mission.get("clue_area", "Mountain Sector")),
+				"elapsed_sec": elapsed_final,
+				"reward": reward,
+				"completed_missions": completed,
+				"total_earnings": int(progress.get("total_earnings", 0)),
+				"team_players": team_players,
+			})
 
 
 func _open_debrief(m: Dictionary, reward: int, completed_count: int) -> void:
@@ -1135,29 +1285,43 @@ func _process(delta: float) -> void:
 		var pulse: float = 0.65 + 0.35 * sin(_elapsed * 4.5)
 		_flare_light.light_energy = 4.2 + pulse * 3.0
 
-	# Auto-escalating event timer when idle
+	# Auto-escalating event timer when idle (host-authoritative in multiplayer)
 	if not mission_active:
-		next_event_timer -= delta
-		if next_event_timer <= 0.0:
-			trigger_avalanche_event()
+		if not _is_multiplayer_active() or _is_multiplayer_host():
+			next_event_timer -= delta
+			if next_event_timer <= 0.0:
+				trigger_avalanche_event()
 		return
 
 	mission_elapsed += delta
 	time_remaining -= delta
 	if time_remaining <= 0.0:
-		mission_active = false
-		call_accepted = false
-		victim_secured = false
-		rescue_stage = RescueStage.IDLE
-		_alert_blink_active = false
-		next_event_timer = MissionGenerator.get_next_event_interval(int(progress.get("completed_missions", 0)))
-		_clear_mission_site()
-		_clear_mission_modifiers()
-		_update_badge_ui()
-		_update_stage_hud()
-		_refresh_board_preview()
-		_show_alert("MISSION TIMED OUT · NEXT CALL IN %.0fs" % next_event_timer, Color(1.0, 0.34, 0.26), 5.5)
-		return
+		if _is_multiplayer_active() and not _is_multiplayer_host():
+			time_remaining = 0.0
+		else:
+			mission_active = false
+			call_accepted = false
+			call_forwarded = false
+			victim_secured = false
+			rescue_stage = RescueStage.IDLE
+			_alert_blink_active = false
+			next_event_timer = MissionGenerator.get_next_event_interval(int(progress.get("completed_missions", 0)))
+			_clear_mission_site()
+			_clear_mission_modifiers()
+			_update_badge_ui()
+			_update_stage_hud()
+			_refresh_board_preview()
+			_show_alert("MISSION TIMED OUT · NEXT CALL IN %.0fs" % next_event_timer, Color(1.0, 0.34, 0.26), 5.5)
+			if _is_multiplayer_active():
+				var nm: Node = _get_network_manager()
+				if nm and nm.has_method("send_mission_state"):
+					nm.call("send_mission_state", {
+						"active": false,
+						"timeout": true,
+						"stage": RescueStage.IDLE,
+						"next_event_timer": next_event_timer,
+					})
+			return
 
 	var pos: Vector3 = _get_actor_pos()
 	if victim_secured or rescue_stage == RescueStage.EXTRACTING:
@@ -1617,7 +1781,7 @@ func _refresh_board_preview() -> void:
 		_board_forward_btn.disabled = call_forwarded
 		_board_forward_btn.text = "Brief Forwarded" if call_forwarded else "Forward to Field Team"
 	else:
-		_board_img.texture = _load_preview("M01", false)
+		_board_img.texture = _load_preview("M01", true)
 		_board_meta_lbl.text = "DISPATCH STANDBY  ·  %d RESCUES COMPLETED  ·  TOTAL %s" % [
 			int(progress.get("completed_missions", 0)),
 			MissionGenerator.format_inr(int(progress.get("total_earnings", 0))),
@@ -1649,3 +1813,238 @@ func _show_alert(text: String, col: Color, dur: float = 4.5) -> void:
 	_alert_banner.add_theme_stylebox_override("panel", _make_box(Color(0.065, 0.08, 0.115, 0.92), col, 18, 7, 1, 999))
 	_alert_banner.visible = true
 	_alert_timer = dur
+
+
+# ------------------------------------------------------------------
+# Multiplayer Remote Sync Receivers & Broadcast Helpers
+# ------------------------------------------------------------------
+
+func _broadcast_mission_state(extra: Dictionary = {}) -> void:
+	if not _is_multiplayer_active():
+		return
+	var nm: Node = _get_network_manager()
+	if nm == null or not nm.has_method("send_mission_state"):
+		return
+	var payload: Dictionary = {
+		"active": mission_active,
+		"stage": rescue_stage,
+		"call_accepted": call_accepted,
+		"call_forwarded": call_forwarded,
+		"victim_secured": victim_secured,
+		"snow_progress": snow_progress,
+		"ice_progress": ice_progress,
+		"time_remaining": time_remaining,
+		"active_stage_idx": active_stage_idx,
+		"mission_key": String(active_mission.get("mission_key", "")),
+		"victim_pos": [active_victim_pos.x, active_victim_pos.y, active_victim_pos.z],
+		"victim_id": active_victim_id,
+		"title": active_victim_title,
+		"sector": active_victim_sector,
+		"caller": active_victim_caller,
+	}
+	for k in extra.keys():
+		payload[k] = extra[k]
+	nm.call("send_mission_state", payload)
+
+
+func _apply_incoming_mission_local(m_raw: Dictionary) -> void:
+	var m: Dictionary = _deserialize_mission_dict(m_raw)
+	active_mission = m
+	mission_active = true
+	call_accepted = false
+	call_forwarded = false
+	victim_secured = false
+	avalanche_triggered = false
+	rescue_stage = RescueStage.RINGING
+	active_stage_idx = 1
+	snow_progress = 0.0
+	ice_progress = 0.0
+	snow_hits_required = maxi(3, int(m.get("snow_hits_required", 6)))
+	ice_hits_required = maxi(3, int(m.get("ice_hits_required", 5)))
+	mission_elapsed = 0.0
+
+	active_remaining.clear()
+	var rv_list: Array = m.get("remaining_victims", [])
+	for rv in rv_list:
+		if rv is Dictionary:
+			active_remaining.append(rv as Dictionary)
+	total_victims_this_mission = 1 + active_remaining.size()
+	time_remaining = float(m.get("time_limit_sec", 220.0))
+
+	active_victim_id = String(m.get("primary_id", "M01"))
+	active_victim_title = String(m.get("title", "Avalanche Rescue"))
+	active_victim_sector = String(m.get("clue_area", "Mountain Sector"))
+	active_victim_caller = String(m.get("fallback_caller", "Survivor"))
+	active_victim_pos = _snap_to_terrain(_deserialize_vec3(m.get("victim_pos", Vector3.ZERO)))
+	active_truck_stop = _snap_to_terrain(_deserialize_vec3(m.get("truck_stop_pos", Vector3.ZERO)))
+
+	_alert_blink_active = true
+	_ring_cooldown = 0.05
+	_show_sos_toast(
+		active_victim_id,
+		active_victim_caller,
+		active_victim_sector,
+		"INCOMING CALL — Receptionist [F] Dispatch Desk to answer!"
+	)
+	_show_alert("INCOMING AVALANCHE CALL · [F] DISPATCH DESK COMPUTER", Color(1.0, 0.38, 0.24), 10.0)
+	_update_badge_ui()
+	_refresh_board_preview()
+	mission_changed.emit(m)
+	mission_stage_changed.emit(rescue_stage, 0.0)
+
+
+func apply_remote_dispatch_event(event_data: Dictionary) -> void:
+	var sender_pid: String = String(event_data.get("player_id", ""))
+	var my_pid: String = _get_local_player_id()
+	if sender_pid != "" and my_pid != "" and sender_pid == my_pid:
+		return
+
+	var ev_type: String = String(event_data.get("event_type", ""))
+	var raw_m: Variant = event_data.get("mission", {})
+	var m_dict: Dictionary = raw_m as Dictionary if raw_m is Dictionary else {}
+
+	match ev_type:
+		"incoming_call":
+			if not m_dict.is_empty():
+				_apply_incoming_mission_local(m_dict)
+		"accept_call":
+			if (not mission_active) and not m_dict.is_empty():
+				_apply_incoming_mission_local(m_dict)
+			_accept_incoming_call_local()
+		"forward_call":
+			if (not mission_active) and not m_dict.is_empty():
+				_apply_incoming_mission_local(m_dict)
+			if not call_accepted:
+				_accept_incoming_call_local()
+			call_forwarded = true
+			_refresh_board_preview()
+			var tools_str: String = _format_recommended_tools()
+			_show_alert("DISPATCH BRIEF FORWARDED · %s · TOOLS: %s" % [
+				active_victim_sector.to_upper(), tools_str
+			], Color(0.38, 0.86, 1.0), 5.5)
+		"stand_up":
+			pass
+
+
+func apply_remote_mission_state(state: Dictionary) -> void:
+	var sender_pid: String = String(state.get("player_id", ""))
+	var my_pid: String = _get_local_player_id()
+	if sender_pid != "" and my_pid != "" and sender_pid == my_pid:
+		return
+
+	var is_timeout: bool = bool(state.get("timeout", false))
+	var rem_active: bool = bool(state.get("active", true))
+	var rem_stage: int = int(state.get("stage", rescue_stage))
+
+	if is_timeout or (not rem_active and rem_stage == RescueStage.IDLE):
+		mission_active = false
+		call_accepted = false
+		call_forwarded = false
+		victim_secured = false
+		rescue_stage = RescueStage.IDLE
+		_alert_blink_active = false
+		if state.has("next_event_timer"):
+			next_event_timer = float(state.get("next_event_timer", 20.0))
+		_clear_mission_site()
+		_clear_mission_modifiers()
+		_update_badge_ui()
+		_update_stage_hud()
+		_refresh_board_preview()
+		_show_alert("MISSION TIMED OUT · STANDING BY FOR NEXT CALL", Color(1.0, 0.34, 0.26), 5.5)
+		return
+
+	# Handle DOUBLE_SIGNAL site transition if active_stage_idx incremented remotely
+	var rem_stage_idx: int = int(state.get("active_stage_idx", active_stage_idx))
+	if rem_stage_idx > active_stage_idx:
+		active_stage_idx = rem_stage_idx
+		var next_v: Dictionary = {}
+		if state.has("next_victim") and state["next_victim"] is Dictionary:
+			next_v = _deserialize_mission_dict(state["next_victim"] as Dictionary)
+			if not active_remaining.is_empty():
+				active_remaining.pop_front()
+		elif not active_remaining.is_empty():
+			next_v = active_remaining.pop_front()
+		if not next_v.is_empty():
+			_activate_site(
+				String(next_v.get("id", state.get("victim_id", active_victim_id))),
+				String(next_v.get("title", state.get("title", active_victim_title))),
+				String(next_v.get("clue_area", state.get("sector", active_victim_sector))),
+				_deserialize_vec3(next_v.get("world_pos", state.get("victim_pos", active_victim_pos))),
+				_deserialize_vec3(next_v.get("victim_pos", state.get("victim_pos", active_victim_pos))),
+				_deserialize_vec3(next_v.get("truck_stop_pos", active_truck_stop)),
+				String(next_v.get("caller", state.get("caller", active_victim_caller))),
+				String(next_v.get("message", ""))
+			)
+		elif state.has("victim_pos"):
+			var vp_new: Vector3 = _deserialize_vec3(state.get("victim_pos"), active_victim_pos)
+			_activate_site(
+				String(state.get("victim_id", active_victim_id)),
+				String(state.get("title", active_victim_title)),
+				String(state.get("sector", active_victim_sector)),
+				vp_new, vp_new, active_truck_stop,
+				String(state.get("caller", active_victim_caller)),
+				""
+			)
+
+	mission_active = rem_active
+	call_accepted = bool(state.get("call_accepted", call_accepted))
+	call_forwarded = bool(state.get("call_forwarded", call_forwarded))
+	victim_secured = bool(state.get("victim_secured", victim_secured))
+	snow_progress = float(state.get("snow_progress", snow_progress))
+	ice_progress = float(state.get("ice_progress", ice_progress))
+	rescue_stage = rem_stage
+	if state.has("time_remaining"):
+		time_remaining = float(state.get("time_remaining", time_remaining))
+
+	_update_debris_visuals()
+	if is_instance_valid(_victim_figure):
+		_victim_figure.visible = not victim_secured
+	_update_badge_ui()
+	_update_stage_hud()
+	_refresh_board_preview()
+
+	var prog: float = 1.0
+	if rescue_stage == RescueStage.DIG_SNOW:
+		prog = snow_progress
+	elif rescue_stage == RescueStage.BREAK_ICE:
+		prog = ice_progress
+	mission_stage_changed.emit(rescue_stage, prog)
+
+
+func apply_remote_mission_complete(completion_data: Dictionary) -> void:
+	var sender_pid: String = String(completion_data.get("player_id", ""))
+	var my_pid: String = _get_local_player_id()
+	if sender_pid != "" and my_pid != "" and sender_pid == my_pid:
+		return
+	if not mission_active:
+		return
+
+	var reward: int = int(completion_data.get("reward", active_mission.get("reward_amount", 15000)))
+	var completed: int = int(completion_data.get("completed_missions", int(progress.get("completed_missions", 0)) + 1))
+	progress["completed_missions"] = completed
+	progress["total_earnings"] = int(completion_data.get("total_earnings", int(progress.get("total_earnings", 0)) + reward))
+	MissionGenerator.save_progress(progress)
+
+	var finished_mission: Dictionary = active_mission.duplicate()
+	if completion_data.has("title"):
+		finished_mission["title"] = String(completion_data.get("title"))
+	if completion_data.has("sector"):
+		finished_mission["clue_area"] = String(completion_data.get("sector"))
+	if completion_data.has("elapsed_sec"):
+		mission_elapsed = float(completion_data.get("elapsed_sec", mission_elapsed))
+
+	mission_active = false
+	call_accepted = false
+	call_forwarded = false
+	victim_secured = false
+	rescue_stage = RescueStage.IDLE
+	_alert_blink_active = false
+	next_event_timer = MissionGenerator.get_next_event_interval(completed)
+
+	_clear_mission_site()
+	_clear_mission_modifiers()
+	_update_badge_ui()
+	_update_stage_hud()
+	_refresh_board_preview()
+	_open_debrief(finished_mission, reward, completed)
+	mission_completed.emit(finished_mission, reward)

@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://yl30wftplqd8"
-path="res://.godot/imported/winter_rescue_world_large_bridge_road_nor_gl.jpg-4c69a60828409ab99a178b06d143a2e2.ctex"
+path.s3tc="res://.godot/imported/winter_rescue_world_large_bridge_road_nor_gl.jpg-4c69a60828409ab99a178b06d143a2e2.s3tc.ctex"
+path.etc2="res://.godot/imported/winter_rescue_world_large_bridge_road_nor_gl.jpg-4c69a60828409ab99a178b06d143a2e2.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "6f958a86cb0b60cd098a3a60d9286bb6"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/worlds/winter_rescue_world_large_bridge_road_nor_gl.jpg"
-dest_files=["res://.godot/imported/winter_rescue_world_large_bridge_road_nor_gl.jpg-4c69a60828409ab99a178b06d143a2e2.ctex"]
+dest_files=["res://.godot/imported/winter_rescue_world_large_bridge_road_nor_gl.jpg-4c69a60828409ab99a178b06d143a2e2.s3tc.ctex", "res://.godot/imported/winter_rescue_world_large_bridge_road_nor_gl.jpg-4c69a60828409ab99a178b06d143a2e2.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
@@ -42,5 +44,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=1024
 detect_3d/compress_to=1

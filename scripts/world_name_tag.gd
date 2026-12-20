@@ -14,6 +14,7 @@ extends Node3D
 @export var show_distance: bool = false
 @export var always_through_walls: bool = false
 @export var close_only: bool = false
+@export var disable_distance_fade: bool = false
 
 var _title_lbl: Label3D = null
 var _sub_lbl: Label3D = null
@@ -25,12 +26,17 @@ static var _pill_tex_cache: ImageTexture = null
 
 
 func _ready() -> void:
-	_base_title = title_text
+	if _base_title.is_empty():
+		_base_title = title_text
 	if not is_player_tag:
 		visible = false
 		set_process(false)
 		return
+	visible = true
+	set_process(true)
 	_build_visual()
+	_apply_visual_style()
+	_refresh_text(0.0)
 
 
 func configure(
@@ -54,6 +60,7 @@ func configure(
 	always_through_walls = p_through_walls
 	close_only = p_close_only
 	is_player_tag = p_is_player_tag
+	disable_distance_fade = false
 
 	if not is_player_tag:
 		visible = false
@@ -61,11 +68,40 @@ func configure(
 		return
 
 	visible = true
+	scale = Vector3.ONE
 	set_process(true)
 	if _title_lbl == null:
 		_build_visual()
-	else:
-		_refresh_text(0.0)
+	_apply_visual_style()
+	_refresh_text(0.0)
+
+
+func configure_multiplayer_player(player_name: String, role: String) -> void:
+	var role_label: String = "Receptionist" if role.strip_edges().to_lower() == "receptionist" else "Rescuer"
+	var role_accent: Color = Color(0.98, 0.72, 0.24, 1.0) if role_label == "Receptionist" else Color(0.38, 0.88, 1.0, 1.0)
+	var clean_name: String = player_name.strip_edges()
+	if clean_name.is_empty():
+		clean_name = "Responder"
+	var formatted: String = "%s [%s]" % [clean_name, role_label]
+
+	title_text = formatted
+	_base_title = formatted
+	subtitle_text = ""
+	accent_color = role_accent
+	fade_start = 99999.0
+	fade_end = 99999.0
+	show_distance = false
+	always_through_walls = true
+	close_only = false
+	is_player_tag = true
+	disable_distance_fade = true
+
+	visible = true
+	set_process(true)
+	if _title_lbl == null:
+		_build_visual()
+	_apply_visual_style()
+	_refresh_text(0.0)
 
 
 func set_subtitle(sub: String) -> void:
@@ -103,39 +139,52 @@ func _build_visual() -> void:
 	_bg_sprite = Sprite3D.new()
 	_bg_sprite.texture = _get_pill_tex()
 	_bg_sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_bg_sprite.no_depth_test = always_through_walls
 	_bg_sprite.shaded = false
-	_bg_sprite.pixel_size = 0.0085
-	_bg_sprite.render_priority = 4
 	add_child(_bg_sprite)
 
 	_title_lbl = Label3D.new()
 	_title_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_title_lbl.no_depth_test = always_through_walls
 	_title_lbl.shaded = false
 	_title_lbl.font_size = 34
 	_title_lbl.outline_size = 6
 	_title_lbl.outline_modulate = Color(0.02, 0.03, 0.05, 0.88)
-	_title_lbl.modulate = Color(0.97, 0.98, 1.0, 1.0)
-	_title_lbl.pixel_size = 0.0062
-	_title_lbl.position = Vector3(0.0, 0.10 if subtitle_text != "" else 0.0, 0.0)
-	_title_lbl.render_priority = 6
 	add_child(_title_lbl)
 
 	_sub_lbl = Label3D.new()
 	_sub_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_sub_lbl.no_depth_test = always_through_walls
 	_sub_lbl.shaded = false
 	_sub_lbl.font_size = 22
 	_sub_lbl.outline_size = 4
 	_sub_lbl.outline_modulate = Color(0.02, 0.03, 0.05, 0.85)
-	_sub_lbl.modulate = accent_color
-	_sub_lbl.pixel_size = 0.0054
 	_sub_lbl.position = Vector3(0.0, -0.14, 0.0)
-	_sub_lbl.render_priority = 6
 	add_child(_sub_lbl)
 
+	_apply_visual_style()
 	_refresh_text(0.0)
+
+
+func _apply_visual_style() -> void:
+	var bg_prio: int = 18 if disable_distance_fade else 4
+	var lbl_prio: int = 20 if disable_distance_fade else 6
+	if _bg_sprite != null:
+		_bg_sprite.no_depth_test = always_through_walls
+		_bg_sprite.pixel_size = 0.0085
+		_bg_sprite.render_priority = bg_prio
+		_bg_sprite.modulate = Color(1.0, 1.0, 1.0, 1.0)
+	if _title_lbl != null:
+		_title_lbl.no_depth_test = always_through_walls
+		_title_lbl.pixel_size = 0.0062
+		_title_lbl.position = Vector3(0.0, 0.10 if subtitle_text != "" else 0.0, 0.0)
+		_title_lbl.render_priority = lbl_prio
+		_title_lbl.modulate = accent_color if disable_distance_fade else Color(0.97, 0.98, 1.0, 1.0)
+		_title_lbl.outline_modulate = Color(0.02, 0.03, 0.05, 0.92 if disable_distance_fade else 0.88)
+	if _sub_lbl != null:
+		_sub_lbl.no_depth_test = always_through_walls
+		_sub_lbl.pixel_size = 0.0054
+		_sub_lbl.position = Vector3(0.0, -0.14, 0.0)
+		_sub_lbl.render_priority = lbl_prio
+		_sub_lbl.modulate = accent_color
+		_sub_lbl.outline_modulate = Color(0.02, 0.03, 0.05, 0.85)
 
 
 func _refresh_text(dist: float) -> void:
@@ -150,7 +199,7 @@ func _refresh_text(dist: float) -> void:
 		_sub_lbl.visible = subtitle_text != ""
 	var char_w: float = maxf(float(txt.length()), float(subtitle_text.length()) * 0.78)
 	if _bg_sprite != null:
-		_bg_sprite.scale = Vector3(clampf(char_w * 0.165, 1.4, 4.2), 1.65 if subtitle_text != "" else 1.05, 1.0)
+		_bg_sprite.scale = Vector3(clampf(char_w * 0.165, 1.4, 6.5), 1.65 if subtitle_text != "" else 1.05, 1.0)
 
 
 func _process(delta: float) -> void:
@@ -167,24 +216,32 @@ func _process(delta: float) -> void:
 		return
 	var dist: float = global_position.distance_to(cam.global_position)
 	var alpha: float = 1.0
-	if close_only:
-		alpha = 1.0 if dist < fade_start else clampf(1.0 - (dist - fade_start) / maxf(0.1, fade_end - fade_start), 0.0, 1.0)
-	else:
-		if dist > fade_end:
-			alpha = 0.0
-		elif dist > fade_start:
-			alpha = clampf(1.0 - (dist - fade_start) / maxf(0.1, fade_end - fade_start), 0.0, 1.0)
+	if not disable_distance_fade:
+		if close_only:
+			alpha = 1.0 if dist < fade_start else clampf(1.0 - (dist - fade_start) / maxf(0.1, fade_end - fade_start), 0.0, 1.0)
+		else:
+			if dist > fade_end:
+				alpha = 0.0
+			elif dist > fade_start:
+				alpha = clampf(1.0 - (dist - fade_start) / maxf(0.1, fade_end - fade_start), 0.0, 1.0)
 
-	visible = alpha > 0.03
+	visible = true if disable_distance_fade else (alpha > 0.03)
 	if not visible:
 		return
+
+	if disable_distance_fade:
+		var s: float = clampf(1.0 + dist * 0.012, 1.0, 6.5)
+		scale = Vector3(s, s, s)
+	else:
+		scale = Vector3.ONE
 
 	if show_distance:
 		_refresh_text(dist)
 
 	if _title_lbl != null:
-		_title_lbl.modulate.a = alpha
-		_title_lbl.outline_modulate.a = alpha * 0.88
+		var base_title_col: Color = accent_color if disable_distance_fade else Color(0.97, 0.98, 1.0, 1.0)
+		_title_lbl.modulate = Color(base_title_col.r, base_title_col.g, base_title_col.b, alpha)
+		_title_lbl.outline_modulate.a = alpha * (0.92 if disable_distance_fade else 0.88)
 	if _sub_lbl != null:
 		_sub_lbl.modulate = Color(accent_color.r, accent_color.g, accent_color.b, alpha)
 		_sub_lbl.outline_modulate.a = alpha * 0.85

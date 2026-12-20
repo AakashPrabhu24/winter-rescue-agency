@@ -67,6 +67,13 @@ var _hover_locked: bool = false
 # 3-seat & cabin doors state
 var current_seat: int = 0
 var side_doors_open: bool = false
+var seat_occupants: Dictionary = {"0": "", "1": "", "2": ""}
+var local_player_id: String = ""
+var _remote_target_pos: Vector3 = Vector3.ZERO
+var _remote_target_rot: Vector3 = Vector3.ZERO
+var _has_remote_pilot_xf: bool = false
+var _last_crew_net_len: float = -1.0
+var _crew_net_accum: float = 0.0
 
 # 8-slot luggage inventory
 var luggage_slots: Array[String] = ["", "", "", "", "", "", "", ""]
@@ -149,6 +156,8 @@ func _ready() -> void:
 
 	_sync_lights_immediate()
 	_setup_volumetric_rotor_wash()
+	if OS.has_feature("web") and _rotor_wash:
+		_rotor_wash.amount = maxi(1, int(round(float(_rotor_wash.amount) * 0.5)))
 	_setup_rappel_rope_visuals()
 	_build_luggage_ui()
 
@@ -458,6 +467,213 @@ func _refresh_luggage_ui() -> void:
 			btn.modulate = Color(1.0, 1.0, 1.0, 1.0)
 
 
+# --- Multiplayer Seat Lock & Scoped Sync ---
+
+func set_local_player_id(pid: String) -> void:
+	local_player_id = pid
+
+
+func _get_effective_local_pid() -> String:
+	if local_player_id != "":
+		return local_player_id
+	var gs: Node = get_node_or_null("/root/GameState") if is_inside_tree() else null
+	if gs:
+		var pid: String = String(gs.get("player_id"))
+		if pid != "":
+			return pid
+	return "local"
+
+
+func _is_multiplayer_active() -> bool:
+	var gs: Node = get_node_or_null("/root/GameState") if is_inside_tree() else null
+	return gs != null and bool(gs.get("multiplayer_active"))
+
+
+func can_board_multiplayer() -> bool:
+	var my_pid: String = _get_effective_local_pid()
+	for i in range(SEAT_LABELS.size()):
+		var occ: String = String(seat_occupants.get(str(i), ""))
+		if occ == "" or occ == my_pid:
+			return true
+	return false
+
+
+func prepare_local_boarding() -> bool:
+	var my_pid: String = _get_effective_local_pid()
+	var chosen: int = -1
+	# Prefer current_seat if available, else first free seat 0..2
+	var cur_occ: String = String(seat_occupants.get(str(current_seat), ""))
+	if cur_occ == "" or cur_occ == my_pid:
+		chosen = current_seat
+	else:
+		for i in range(SEAT_LABELS.size()):
+			var occ: String = String(seat_occupants.get(str(i), ""))
+			if occ == "" or occ == my_pid:
+				chosen = i
+				break
+	if chosen < 0:
+		return false
+	for k in seat_occupants.keys():
+		if String(seat_occupants[k]) == my_pid:
+			seat_occupants[k] = ""
+	current_seat = chosen
+	seat_occupants[str(current_seat)] = my_pid
+	if entity:
+		entity.seat_local_offset = SEAT_OFFSETS[current_seat]
+	_sync_freeze_state()
+	_broadcast_heli_state("seats", true)
+	return true
+
+
+func release_player_seat(pid: String) -> void:
+	if pid == "":
+		return
+	var changed: bool = false
+	for k in ["0", "1", "2"]:
+		if String(seat_occupants.get(k, "")) == pid:
+			seat_occupants[k] = ""
+			changed = true
+	if changed:
+		_sync_freeze_state()
+
+
+func _sync_freeze_state() -> void:
+	var my_pid: String = _get_effective_local_pid()
+	var seat0_pid: String = String(seat_occupants.get("0", ""))
+	var should_freeze: bool = _is_multiplayer_active() and seat0_pid != "" and seat0_pid != my_pid
+	if should_freeze:
+		if not freeze:
+			freeze = true
+			_remote_target_pos = global_position
+			_remote_target_rot = global_rotation
+	else:
+		if freeze:
+			freeze = false
+			linear_velocity = Vector3.ZERO
+			angular_velocity = Vector3.ZERO
+			_hover_target_y = global_position.y
+			_hover_locked = true
+
+
+func _broadcast_heli_state(scope: String, force: bool = false) -> void:
+	if not _is_multiplayer_active() or not is_inside_tree():
+		return
+	var nm: Node = get_node_or_null("/root/NetworkManager")
+	if nm == null or not nm.has_method("send_heli_state"):
+		return
+	var payload: Dictionary = {"scope": scope}
+	match scope:
+		"pilot":
+			payload["pos"] = [global_position.x, global_position.y, global_position.z]
+			payload["rot"] = [global_rotation.x, global_rotation.y, global_rotation.z]
+			payload["vel"] = [linear_velocity.x, linear_velocity.y, linear_velocity.z]
+			payload["ang_vel"] = [angular_velocity.x, angular_velocity.y, angular_velocity.z]
+			payload["engine_on"] = engine_on
+			payload["engine_rpm"] = engine_rpm
+			payload["lights_on"] = (entity != null and entity.lights_on)
+		"crew":
+			payload["rope_deployed"] = rope_deployed
+			payload["rope_length"] = rope_length
+			payload["victim_attached"] = victim_attached
+			payload["victim_name"] = _attached_victim_name
+		"doors":
+			payload["doors_open"] = side_doors_open
+		"luggage":
+			payload["luggage"] = luggage_slots.duplicate()
+		"seats":
+			payload["seats"] = seat_occupants.duplicate()
+		_:
+			payload["pos"] = [global_position.x, global_position.y, global_position.z]
+			payload["rot"] = [global_rotation.x, global_rotation.y, global_rotation.z]
+			payload["vel"] = [linear_velocity.x, linear_velocity.y, linear_velocity.z]
+			payload["ang_vel"] = [angular_velocity.x, angular_velocity.y, angular_velocity.z]
+			payload["engine_on"] = engine_on
+			payload["engine_rpm"] = engine_rpm
+			payload["lights_on"] = (entity != null and entity.lights_on)
+			payload["doors_open"] = side_doors_open
+			payload["rope_deployed"] = rope_deployed
+			payload["rope_length"] = rope_length
+			payload["victim_attached"] = victim_attached
+			payload["victim_name"] = _attached_victim_name
+			payload["seats"] = seat_occupants.duplicate()
+			payload["luggage"] = luggage_slots.duplicate()
+	nm.call("send_heli_state", payload, force)
+
+
+func _vec3_from_variant(v: Variant, fallback: Vector3) -> Vector3:
+	if v is Vector3:
+		return v as Vector3
+	if v is Array and (v as Array).size() >= 3:
+		var arr: Array = v as Array
+		return Vector3(float(arr[0]), float(arr[1]), float(arr[2]))
+	return fallback
+
+
+func apply_remote_heli_state(state: Dictionary) -> void:
+	var sender_pid: String = String(state.get("player_id", ""))
+	if sender_pid != "" and sender_pid == _get_effective_local_pid():
+		return
+	var scope: String = String(state.get("scope", "full"))
+
+	if (scope == "seats" or scope == "full") and state.has("seats") and state["seats"] is Dictionary:
+		var incoming_seats: Dictionary = state["seats"] as Dictionary
+		for k in ["0", "1", "2"]:
+			if incoming_seats.has(k):
+				seat_occupants[k] = String(incoming_seats[k])
+		_sync_freeze_state()
+
+	if scope == "pilot" or scope == "full":
+		if state.has("pos"):
+			_remote_target_pos = _vec3_from_variant(state["pos"], _remote_target_pos)
+			_has_remote_pilot_xf = true
+		if state.has("rot"):
+			_remote_target_rot = _vec3_from_variant(state["rot"], _remote_target_rot)
+			_has_remote_pilot_xf = true
+		if state.has("engine_on"):
+			engine_on = bool(state["engine_on"])
+		if state.has("engine_rpm"):
+			engine_rpm = float(state["engine_rpm"])
+		if state.has("lights_on") and entity:
+			entity.lights_on = bool(state["lights_on"])
+			_sync_lights_immediate()
+		# If not locally piloted in Seat 0 and unoccupied or frozen, allow immediate initial snap if very far
+		if _has_remote_pilot_xf and (freeze or (not (entity and entity.is_active) and String(seat_occupants.get("0", "")) != "")):
+			if global_position.distance_to(_remote_target_pos) > 35.0:
+				global_position = _remote_target_pos
+				global_rotation = _remote_target_rot
+
+	if scope == "crew" or scope == "full":
+		if state.has("rope_deployed"):
+			var r_dep: bool = bool(state["rope_deployed"])
+			rope_deployed = r_dep
+			if _rope_mesh_inst:
+				_rope_mesh_inst.visible = r_dep
+			if _rope_hook:
+				_rope_hook.visible = r_dep
+		if state.has("rope_length"):
+			rope_length = clampf(float(state["rope_length"]), 0.0, MAX_ROPE_LENGTH)
+		if state.has("victim_attached"):
+			victim_attached = bool(state["victim_attached"])
+			if _rope_victim_badge:
+				_rope_victim_badge.visible = victim_attached
+		if state.has("victim_name"):
+			_attached_victim_name = String(state["victim_name"])
+
+	if scope == "doors" or scope == "full":
+		if state.has("doors_open"):
+			var want_open: bool = bool(state["doors_open"])
+			if want_open != side_doors_open:
+				_set_side_doors_open(want_open, false)
+
+	if scope == "luggage" or scope == "full":
+		if state.has("luggage") and state["luggage"] is Array:
+			var arr: Array = state["luggage"] as Array
+			for i: int in range(MAX_LUGGAGE_SLOTS):
+				luggage_slots[i] = String(arr[i]) if i < arr.size() else ""
+			_refresh_luggage_ui()
+			luggage_changed.emit(luggage_slots.duplicate())
+
+
 # --- Public Seat / Door / Luggage / Rope API ---
 
 func get_seat_label() -> String:
@@ -466,8 +682,14 @@ func get_seat_label() -> String:
 
 
 func cycle_seat() -> int:
-	current_seat = (current_seat + 1) % SEAT_LABELS.size()
-	_apply_seat_state()
+	var my_pid: String = _get_effective_local_pid()
+	for offset in range(1, SEAT_LABELS.size() + 1):
+		var cand: int = (current_seat + offset) % SEAT_LABELS.size()
+		var occ: String = String(seat_occupants.get(str(cand), ""))
+		if occ == "" or occ == my_pid:
+			if cand != current_seat:
+				_set_seat(cand)
+			return current_seat
 	return current_seat
 
 
@@ -475,8 +697,17 @@ func _set_seat(idx: int) -> void:
 	var clamped: int = clampi(idx, 0, SEAT_LABELS.size() - 1)
 	if clamped == current_seat:
 		return
+	var my_pid: String = _get_effective_local_pid()
+	var occ: String = String(seat_occupants.get(str(clamped), ""))
+	if occ != "" and occ != my_pid:
+		return
+	if String(seat_occupants.get(str(current_seat), "")) == my_pid:
+		seat_occupants[str(current_seat)] = ""
 	current_seat = clamped
+	seat_occupants[str(current_seat)] = my_pid
 	_apply_seat_state()
+	_sync_freeze_state()
+	_broadcast_heli_state("seats", true)
 
 
 func _apply_seat_state() -> void:
@@ -498,7 +729,11 @@ func _apply_seat_state() -> void:
 
 
 func toggle_side_doors() -> bool:
-	side_doors_open = not side_doors_open
+	return _set_side_doors_open(not side_doors_open, true)
+
+
+func _set_side_doors_open(want_open: bool, broadcast: bool) -> bool:
+	side_doors_open = want_open
 	for entry: Dictionary in _side_door_nodes:
 		var n3d: Node3D = entry["node"] as Node3D
 		if not is_instance_valid(n3d):
@@ -509,6 +744,8 @@ func toggle_side_doors() -> bool:
 		var tw: Tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		tw.tween_property(n3d, "position", target_pos, 0.42)
 	side_doors_changed.emit(side_doors_open)
+	if broadcast:
+		_broadcast_heli_state("doors", true)
 	return side_doors_open
 
 
@@ -531,6 +768,7 @@ func store_item(item_id: String) -> bool:
 			luggage_slots[i] = item_id
 			_refresh_luggage_ui()
 			luggage_changed.emit(luggage_slots.duplicate())
+			_broadcast_heli_state("luggage", true)
 			return true
 	return false
 
@@ -544,6 +782,7 @@ func take_item(slot_idx: int) -> String:
 	luggage_slots[slot_idx] = ""
 	_refresh_luggage_ui()
 	luggage_changed.emit(luggage_slots.duplicate())
+	_broadcast_heli_state("luggage", true)
 	return item_id
 
 
@@ -571,6 +810,7 @@ func toggle_rope() -> bool:
 			_rope_hook.visible = true
 		_update_active_camera()
 		_emit_rope_state(true)
+	_broadcast_heli_state("crew", true)
 	return rope_deployed
 
 
@@ -580,6 +820,7 @@ func attach_victim(victim_name: String) -> void:
 	if _rope_victim_badge:
 		_rope_victim_badge.visible = true
 	_emit_rope_state(true)
+	_broadcast_heli_state("crew", true)
 
 
 func detach_victim() -> String:
@@ -589,6 +830,7 @@ func detach_victim() -> String:
 	if _rope_victim_badge:
 		_rope_victim_badge.visible = false
 	_emit_rope_state(true)
+	_broadcast_heli_state("crew", true)
 	return prev
 
 
@@ -633,14 +875,22 @@ func reset_controls() -> void:
 
 
 func _on_active_changed(active: bool) -> void:
+	var my_pid: String = _get_effective_local_pid()
 	if active:
-		if not engine_on and entity.fuel > 0.0:
+		seat_occupants[str(current_seat)] = my_pid
+		_sync_freeze_state()
+		if not engine_on and entity.fuel > 0.0 and current_seat == 0:
 			engine_on = true
 		_hover_target_y = global_position.y
 		_hover_locked = true
 		_update_active_camera()
 		seat_changed.emit(current_seat, get_seat_label())
+		_broadcast_heli_state("seats", true)
 	else:
+		for k in ["0", "1", "2"]:
+			if String(seat_occupants.get(k, "")) == my_pid:
+				seat_occupants[k] = ""
+		_sync_freeze_state()
 		# Close luggage UI & clear residual cyclic/collective/yaw inputs
 		if _luggage_open:
 			_luggage_open = false
@@ -649,7 +899,9 @@ func _on_active_changed(active: bool) -> void:
 		if _rappel_cam:
 			_rappel_cam.current = false
 		reset_controls()
-		angular_velocity = Vector3(0.0, angular_velocity.y * 0.1, 0.0)
+		if not freeze:
+			angular_velocity = Vector3(0.0, angular_velocity.y * 0.1, 0.0)
+		_broadcast_heli_state("seats", true)
 
 
 func _sync_lights_immediate() -> void:
@@ -669,6 +921,8 @@ func _sync_lights_immediate() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not entity or not entity.is_active:
 		return
+	if is_instance_valid(entity._player_ref) and entity._player_ref.has_method("is_input_blocked") and bool(entity._player_ref.call("is_input_blocked")):
+		return
 
 	# Close luggage popup on B or Escape
 	if _luggage_open:
@@ -686,11 +940,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 				rope_length = clampf(rope_length + ROPE_WHEEL_STEP, 0.0, MAX_ROPE_LENGTH)
 				_emit_rope_state(true)
+				_broadcast_heli_state("crew", true)
 				get_viewport().set_input_as_handled()
 				return
 			elif mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 				rope_length = clampf(rope_length - ROPE_WHEEL_STEP, 0.0, MAX_ROPE_LENGTH)
 				_emit_rope_state(true)
+				_broadcast_heli_state("crew", true)
 				get_viewport().set_input_as_handled()
 				return
 
@@ -747,31 +1003,46 @@ func _unhandled_input(event: InputEvent) -> void:
 			if ke.keycode == KEY_L:
 				entity.lights_on = not entity.lights_on
 				_sync_lights_immediate()
+				_broadcast_heli_state("pilot", true)
 				get_viewport().set_input_as_handled()
 				return
 
 	if event.is_action_pressed("heli_engine_toggle"):
-		engine_on = not engine_on
-		if engine_on:
-			_hover_target_y = global_position.y
-			_hover_locked = true
+		if current_seat == 0 and not freeze:
+			engine_on = not engine_on
+			if engine_on:
+				_hover_target_y = global_position.y
+				_hover_locked = true
+			_broadcast_heli_state("pilot", true)
 		get_viewport().set_input_as_handled()
 		return
 
 	if entity.handle_shared_input(event):
 		_sync_lights_immediate()
+		_broadcast_heli_state("pilot", true)
 		get_viewport().set_input_as_handled()
 
 
 func _physics_process(delta: float) -> void:
-	# Smooth engine RPM spool-up / spool-down
-	var wants_power: bool = engine_on and entity != null and entity.fuel > 0.0
-	if wants_power:
-		engine_rpm = move_toward(engine_rpm, 1.0, spool_up_rate * delta)
-		if entity and entity.is_active and not entity.is_transitioning:
-			entity.fuel = maxf(0.0, entity.fuel - entity.fuel_burn_rate * engine_rpm * delta)
+	# If frozen (remote peer is Seat 0 pilot), interpolate transform smoothly and skip flight physics forces
+	if freeze:
+		if _has_remote_pilot_xf:
+			var t_interp: float = 1.0 - exp(-14.0 * minf(maxf(delta, 0.0), 0.05))
+			global_position = global_position.lerp(_remote_target_pos, t_interp)
+			global_rotation = Vector3(
+				lerp_angle(global_rotation.x, _remote_target_rot.x, t_interp),
+				lerp_angle(global_rotation.y, _remote_target_rot.y, t_interp),
+				lerp_angle(global_rotation.z, _remote_target_rot.z, t_interp)
+			)
 	else:
-		engine_rpm = move_toward(engine_rpm, 0.0, spool_down_rate * delta)
+		# Smooth engine RPM spool-up / spool-down
+		var wants_power: bool = engine_on and entity != null and entity.fuel > 0.0
+		if wants_power:
+			engine_rpm = move_toward(engine_rpm, 1.0, spool_up_rate * delta)
+			if entity and entity.is_active and not entity.is_transitioning:
+				entity.fuel = maxf(0.0, entity.fuel - entity.fuel_burn_rate * engine_rpm * delta)
+		else:
+			engine_rpm = move_toward(engine_rpm, 0.0, spool_down_rate * delta)
 
 	# Spin main rotor proportionally to engine_rpm (tail rotor kept stationary per request)
 	if _main_rotor:
@@ -793,12 +1064,13 @@ func _physics_process(delta: float) -> void:
 	else:
 		altitude_m = maxf(0.0, global_position.y)
 
-	# Read pilot flight controls ONLY in Seat 0 with luggage UI closed
+	# Read pilot flight controls ONLY in Seat 0 when NOT frozen and with luggage UI closed
+	var input_blocked: bool = entity != null and is_instance_valid(entity._player_ref) and entity._player_ref.has_method("is_input_blocked") and bool(entity._player_ref.call("is_input_blocked"))
 	var tgt_coll: float = 0.0
 	var tgt_pitch: float = 0.0
 	var tgt_roll: float = 0.0
 	var tgt_yaw: float = 0.0
-	var pilot_has_stick: bool = entity != null and entity.is_active and not entity.is_transitioning and current_seat == 0 and not _luggage_open
+	var pilot_has_stick: bool = not freeze and entity != null and entity.is_active and not entity.is_transitioning and current_seat == 0 and not _luggage_open and not input_blocked
 	if pilot_has_stick:
 		tgt_coll = Input.get_action_strength("heli_collective_up") - Input.get_action_strength("heli_collective_down")
 		tgt_pitch = Input.get_action_strength("heli_pitch_forward") - Input.get_action_strength("heli_pitch_back")
@@ -811,72 +1083,76 @@ func _physics_process(delta: float) -> void:
 	_cmd_roll = lerpf(_cmd_roll, tgt_roll, smooth_in)
 	_cmd_yaw = lerpf(_cmd_yaw, tgt_yaw, smooth_in)
 
-	if engine_rpm > 0.55:
-		var lift_factor: float = clampf((engine_rpm - 0.55) / 0.45, 0.0, 1.0)
-		var up_cur: Vector3 = global_transform.basis.y.normalized()
+	if not freeze:
+		if engine_rpm > 0.55:
+			var lift_factor: float = clampf((engine_rpm - 0.55) / 0.45, 0.0, 1.0)
+			var up_cur: Vector3 = global_transform.basis.y.normalized()
 
-		# Tilt-compensated hover lift + rock-solid AUTO-HOVER altitude hold!
-		var tilt_comp: float = 1.0 / maxf(0.75, up_cur.dot(Vector3.UP))
-		var hover_force: float = mass * _gravity * tilt_comp
-		var coll_accel: float = 0.0
+			# Tilt-compensated hover lift + rock-solid AUTO-HOVER altitude hold!
+			var tilt_comp: float = 1.0 / maxf(0.75, up_cur.dot(Vector3.UP))
+			var hover_force: float = mass * _gravity * tilt_comp
+			var coll_accel: float = 0.0
 
-		var active_climb_input: bool = absf(tgt_coll) > 0.02
-		var settle_on_ground: bool = (not (entity and entity.is_active)) and altitude_m < 0.8 and (not rope_deployed)
-		if settle_on_ground:
-			hover_force = 0.0
-			_hover_locked = false
-		elif active_climb_input:
-			_hover_locked = false
-			_hover_target_y = global_position.y
-			coll_accel = _cmd_collective * (max_climb_accel if _cmd_collective >= 0.0 else max_descend_accel)
-		else:
-			if not _hover_locked:
+			var active_climb_input: bool = absf(tgt_coll) > 0.02
+			var settle_on_ground: bool = (not (entity and entity.is_active)) and altitude_m < 0.8 and (not rope_deployed)
+			if settle_on_ground:
+				hover_force = 0.0
+				_hover_locked = false
+			elif active_climb_input:
+				_hover_locked = false
 				_hover_target_y = global_position.y
-				_hover_locked = true
-			var alt_err: float = _hover_target_y - global_position.y
-			coll_accel = clampf(alt_err * hover_alt_kp - linear_velocity.y * hover_alt_kd, -14.0, 14.0)
+				coll_accel = _cmd_collective * (max_climb_accel if _cmd_collective >= 0.0 else max_descend_accel)
+			else:
+				if not _hover_locked:
+					_hover_target_y = global_position.y
+					_hover_locked = true
+				var alt_err: float = _hover_target_y - global_position.y
+				coll_accel = clampf(alt_err * hover_alt_kp - linear_velocity.y * hover_alt_kd, -14.0, 14.0)
 
-		var total_lift: float = (hover_force + mass * coll_accel) * lift_factor
-		apply_central_force(up_cur * total_lift)
+			var total_lift: float = (hover_force + mass * coll_accel) * lift_factor
+			apply_central_force(up_cur * total_lift)
 
-		# Smooth aerodynamic drag (damps vertical velocity cleanly to 0 in hover)
-		var horiz_vel: Vector3 = Vector3(linear_velocity.x, 0.0, linear_velocity.z)
-		var vert_vel: Vector3 = Vector3(0.0, linear_velocity.y, 0.0)
-		var extra_vert_damp: float = vert_drag * (2.4 if _hover_locked else 1.0)
-		apply_central_force(-horiz_vel * mass * horiz_drag - vert_vel * mass * extra_vert_damp)
+			# Smooth aerodynamic drag (damps vertical velocity cleanly to 0 in hover)
+			var horiz_vel: Vector3 = Vector3(linear_velocity.x, 0.0, linear_velocity.z)
+			var vert_vel: Vector3 = Vector3(0.0, linear_velocity.y, 0.0)
+			var extra_vert_damp: float = vert_drag * (2.4 if _hover_locked else 1.0)
+			apply_central_force(-horiz_vel * mass * horiz_drag - vert_vel * mass * extra_vert_damp)
 
-		# Arcade-realistic attitude target (strictly clamped to ±28° pitch & ±28° roll — NEVER flips!)
-		var target_pitch_rad: float = -_cmd_pitch * deg_to_rad(max_pitch_deg)
-		var target_roll_rad: float = _cmd_roll * deg_to_rad(max_roll_deg)
+			# Arcade-realistic attitude target (strictly clamped to ±28° pitch & ±28° roll — NEVER flips!)
+			var target_pitch_rad: float = -_cmd_pitch * deg_to_rad(max_pitch_deg)
+			var target_roll_rad: float = _cmd_roll * deg_to_rad(max_roll_deg)
 
-		var fwd_flat: Vector3 = Vector3(-global_transform.basis.z.x, 0.0, -global_transform.basis.z.z)
-		if fwd_flat.length_squared() < 0.0001:
-			fwd_flat = Vector3.FORWARD
-		fwd_flat = fwd_flat.normalized()
-		var yaw_angle: float = atan2(-fwd_flat.x, -fwd_flat.z)
-		var yaw_basis: Basis = Basis(Vector3.UP, yaw_angle)
-		var target_basis: Basis = yaw_basis * Basis(Vector3.RIGHT, target_pitch_rad) * Basis(Vector3.BACK, target_roll_rad)
-		var target_up: Vector3 = target_basis.y.normalized()
+			var fwd_flat: Vector3 = Vector3(-global_transform.basis.z.x, 0.0, -global_transform.basis.z.z)
+			if fwd_flat.length_squared() < 0.0001:
+				fwd_flat = Vector3.FORWARD
+			fwd_flat = fwd_flat.normalized()
+			var yaw_angle: float = atan2(-fwd_flat.x, -fwd_flat.z)
+			var yaw_basis: Basis = Basis(Vector3.UP, yaw_angle)
+			var target_basis: Basis = yaw_basis * Basis(Vector3.RIGHT, target_pitch_rad) * Basis(Vector3.BACK, target_roll_rad)
+			var target_up: Vector3 = target_basis.y.normalized()
 
-		# Forward/strafe cyclic thrust when W/S/A/D pressed
-		var right_flat: Vector3 = fwd_flat.cross(Vector3.UP).normalized()
-		var cyclic_thrust: Vector3 = (fwd_flat * _cmd_pitch - right_flat * _cmd_roll) * mass * 11.5 * lift_factor
-		apply_central_force(cyclic_thrust)
+			# Forward/strafe cyclic thrust when W/S/A/D pressed
+			var right_flat: Vector3 = fwd_flat.cross(Vector3.UP).normalized()
+			var cyclic_thrust: Vector3 = (fwd_flat * _cmd_pitch - right_flat * _cmd_roll) * mass * 11.5 * lift_factor
+			apply_central_force(cyclic_thrust)
 
-		# PD torque auto-levels pitch/roll smoothly toward 0° when W/A/S/D released
-		var tilt_err: Vector3 = up_cur.cross(target_up)
-		var horiz_ang_vel: Vector3 = angular_velocity - Vector3.UP * angular_velocity.dot(Vector3.UP)
-		apply_torque(tilt_err * tilt_stiffness - horiz_ang_vel * tilt_damping)
+			# PD torque auto-levels pitch/roll smoothly toward 0° when W/A/S/D released
+			var tilt_err: Vector3 = up_cur.cross(target_up)
+			var horiz_ang_vel: Vector3 = angular_velocity - Vector3.UP * angular_velocity.dot(Vector3.UP)
+			apply_torque(tilt_err * tilt_stiffness - horiz_ang_vel * tilt_damping)
 
-		# Smooth damped yaw rate control (halts cleanly when Q/E released)
-		var desired_yaw_vel: float = _cmd_yaw * yaw_rate_rad
-		var yaw_err: float = desired_yaw_vel - angular_velocity.y
-		apply_torque(Vector3.UP * yaw_err * yaw_damping)
-	elif altitude_m < 1.2:
-		# On ground with engine spooled down: stay solidly upright & calm
-		angular_velocity *= 0.85
-		_hover_target_y = global_position.y
-		_hover_locked = false
+			# Smooth damped yaw rate control (halts cleanly when Q/E released)
+			var desired_yaw_vel: float = _cmd_yaw * yaw_rate_rad
+			var yaw_err: float = desired_yaw_vel - angular_velocity.y
+			apply_torque(Vector3.UP * yaw_err * yaw_damping)
+		elif altitude_m < 1.2:
+			# On ground with engine spooled down: stay solidly upright & calm
+			angular_velocity *= 0.85
+			_hover_target_y = global_position.y
+			_hover_locked = false
+
+		if entity and entity.is_active and current_seat == 0:
+			_broadcast_heli_state("pilot", false)
 
 	# Ground-proximity rotor wash swirling snow VFX
 	if _rotor_wash and _ground_ray:
@@ -917,7 +1193,8 @@ func _update_rappel_rope(delta: float) -> void:
 		return
 
 	# Allow W (retract/climb up) and S (extend/rappel down) while in Seat 1 or Seat 2
-	if entity and entity.is_active and current_seat >= 1 and not _luggage_open:
+	var input_blocked: bool = entity != null and is_instance_valid(entity._player_ref) and entity._player_ref.has_method("is_input_blocked") and bool(entity._player_ref.call("is_input_blocked"))
+	if entity and entity.is_active and current_seat >= 1 and not _luggage_open and not input_blocked:
 		var extend_input: float = 0.0
 		if Input.is_key_pressed(KEY_S):
 			extend_input += 1.0
@@ -925,6 +1202,11 @@ func _update_rappel_rope(delta: float) -> void:
 			extend_input -= 1.0
 		if absf(extend_input) > 0.01:
 			rope_length = clampf(rope_length + extend_input * ROPE_EXTEND_SPEED * delta, 0.5, MAX_ROPE_LENGTH)
+			_crew_net_accum += delta
+			if _crew_net_accum >= 0.08 or absf(rope_length - _last_crew_net_len) >= 0.35:
+				_crew_net_accum = 0.0
+				_last_crew_net_len = rope_length
+				_broadcast_heli_state("crew", false)
 
 	var anchor_pos: Vector3 = _winch_anchor.global_position if _winch_anchor else to_global(Vector3(1.25, 1.52, -1.05))
 	var max_len: float = rope_length

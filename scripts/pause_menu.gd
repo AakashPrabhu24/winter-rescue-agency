@@ -52,6 +52,22 @@ func configure(day_night: DayNightSystem = null, respawn_cb: Callable = Callable
 			dn_box.visible = true
 
 
+func _is_multiplayer_active() -> bool:
+	var gs: Node = get_node_or_null("/root/GameState") if is_inside_tree() else null
+	return gs != null and bool(gs.get("multiplayer_active"))
+
+
+func _set_local_player_input_blocked(blocked: bool) -> void:
+	if not is_inside_tree():
+		return
+	var cs: Node = get_tree().current_scene
+	if cs == null:
+		return
+	var p: Node = cs.get_node_or_null("Player")
+	if p and p.has_method("set_input_blocked"):
+		p.call("set_input_blocked", blocked)
+
+
 func open() -> void:
 	if is_open:
 		if has_node("/root/CursorGuard"):
@@ -61,8 +77,10 @@ func open() -> void:
 		return
 	is_open = true
 	visible = true
-	get_tree().paused = true
+	var mp_active: bool = _is_multiplayer_active()
+	get_tree().paused = not mp_active
 	Engine.time_scale = 1.0
+	_set_local_player_input_blocked(true)
 	if has_node("/root/CursorGuard"):
 		get_node("/root/CursorGuard").unlock_cursor()
 	else:
@@ -77,6 +95,7 @@ func close(lock_cursor := true) -> void:
 	is_open = false
 	visible = false
 	get_tree().paused = false
+	_set_local_player_input_blocked(false)
 	if lock_cursor and recapture_on_close:
 		if has_node("/root/CursorGuard"):
 			get_node("/root/CursorGuard").lock_cursor()
@@ -265,6 +284,10 @@ func _build_main_pause() -> Control:
 	_add_glyph_btn(vb, "MAIN MENU", func():
 		is_open = false
 		visible = false
+		_set_local_player_input_blocked(false)
+		var nm := get_node_or_null("/root/NetworkManager")
+		if nm and nm.has_method("disconnect_from_server"):
+			nm.call("disconnect_from_server", false)
 		if has_node("/root/CursorGuard"):
 			get_node("/root/CursorGuard").return_to_main_menu()
 		else:
@@ -401,7 +424,7 @@ func _build_controls_pause() -> Control:
 	_add_spacer(vb, false, 6)
 
 	var guide := Label.new()
-	guide.text = "MOVEMENT\n  WASD — Move / Drive\n  Shift — Sprint  ·  Ctrl — Crouch  ·  Space — Jump\n  Mouse — Look  ·  [C / V / Tab] — 1P / 3P Camera\n\nROLES & VEHICLES\n  [1] SWAT (All Weaponry)  [2] Businessman\n  [E / F] Enter/Exit  ·  [L] Lights  ·  [K] Siren  ·  [I] Heli\n\nSYSTEM & RECORDING\n  [Esc / P] Pause Menu\n  [F10] or [Ctrl+Shift+U] Emergency Cursor Unlock\n  [T] Cycle Day/Night Speed  ·  [N] Next Phase\n  [H] Hide / Show HUD for Video\n  [F1-F6] Teleport Landmarks"
+	guide.text = "MOVEMENT\n  WASD — Move / Drive\n  Shift — Sprint  ·  Ctrl — Crouch  ·  Space — Jump\n  Mouse — Look  ·  [C / V / Tab] — 1P / 3P Camera\n\nROLES & VEHICLES\n  Receptionist (Business Man) · Rescuers (SWAT)\n  [1-9] Hotbar Tools  ·  [F] Dispatch Desk\n  [E / F] Enter/Exit  ·  [L] Lights  ·  [K] Siren  ·  [I] Heli\n\nSYSTEM & RECORDING\n  [Esc / P] Pause Menu\n  [F10] or [Ctrl+Shift+U] Emergency Cursor Unlock\n  [T] Cycle Day/Night Speed  ·  [N] Next Phase\n  [H] Hide / Show HUD for Video\n  [F1-F6] Teleport Landmarks"
 	guide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	guide.add_theme_font_size_override("font_size", 12)
 	guide.add_theme_color_override("font_color", RescueUITheme.TEXT_PRIMARY)

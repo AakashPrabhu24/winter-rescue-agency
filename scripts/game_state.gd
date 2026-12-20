@@ -1,9 +1,28 @@
 extends Node
 
-# Singleton game state shared across scenes
+const MODEL_RECEPTIONIST := "res://assets/models/characters/Business Man.glb"
+const MODEL_RESCUER := "res://assets/models/characters/Swat.glb"
+const DEFAULT_WS_ENDPOINT := "ws://127.0.0.1:8765"
+const SETTINGS_PATH := "user://network_settings.cfg"
+
+# Legacy singleton game state preserved for backwards compatibility
 var selected_role: String = "None"
 var can_handle_all_weaponry: bool = false
-var selected_character_model: String = "res://assets/models/characters/Swat.glb"  # Default Swat (Police)
+var selected_character_model: String = MODEL_RESCUER
+
+# Multiplayer session & lobby-locked role state
+var multiplayer_active: bool = false
+var is_host: bool = false
+var room_code: String = ""
+var display_name: String = "Responder"
+var player_role: String = "rescuer" # strictly "receptionist" or "rescuer"
+var player_id: String = ""
+var lobby_players: Dictionary = {} # player_id -> {player_id, name, role, slot, is_host}
+var ws_endpoint: String = DEFAULT_WS_ENDPOINT
+
+
+func _ready() -> void:
+	load_ws_endpoint()
 
 
 func set_character(role_name: String, all_weapons: bool, model_path: String) -> void:
@@ -15,4 +34,50 @@ func set_character(role_name: String, all_weapons: bool, model_path: String) -> 
 func clear_character() -> void:
 	selected_role = "None"
 	can_handle_all_weaponry = false
-	selected_character_model = "res://assets/models/characters/Swat.glb"
+	selected_character_model = MODEL_RESCUER
+
+
+func get_locked_model_path(role_override: String = "") -> String:
+	var r: String = (role_override if role_override != "" else player_role).strip_edges().to_lower()
+	if r == "receptionist":
+		return MODEL_RECEPTIONIST
+	return MODEL_RESCUER
+
+
+func set_multiplayer_role(role: String) -> void:
+	var r: String = "receptionist" if role.strip_edges().to_lower() == "receptionist" else "rescuer"
+	player_role = r
+	selected_role = ("Receptionist" if player_role == "receptionist" else "Rescuer")
+	selected_character_model = get_locked_model_path(player_role)
+	can_handle_all_weaponry = (player_role == "rescuer")
+
+
+func reset_multiplayer_session() -> void:
+	multiplayer_active = false
+	is_host = false
+	room_code = ""
+	player_id = ""
+	lobby_players.clear()
+	set_multiplayer_role("rescuer")
+
+
+func save_ws_endpoint(url: String) -> void:
+	var clean: String = url.strip_edges()
+	if clean.is_empty():
+		clean = DEFAULT_WS_ENDPOINT
+	ws_endpoint = clean
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("network", "ws_endpoint", ws_endpoint)
+	cfg.save(SETTINGS_PATH)
+
+
+func load_ws_endpoint() -> String:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS_PATH) == OK:
+		var val: String = str(cfg.get_value("network", "ws_endpoint", DEFAULT_WS_ENDPOINT)).strip_edges()
+		ws_endpoint = val if not val.is_empty() else DEFAULT_WS_ENDPOINT
+	else:
+		ws_endpoint = DEFAULT_WS_ENDPOINT
+	return ws_endpoint
+

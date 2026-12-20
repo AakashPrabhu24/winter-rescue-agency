@@ -2,21 +2,23 @@ extends Control
 
 enum Screen {
 	MAIN_MENU,
+	MULTIPLAYER,
+	LIVE_LOBBY,
 	HOW_TO_PLAY,
 	OPTIONS,
-	HOST,
-	JOIN,
-	PUBLIC_LOBBIES,
-	LIVE_LOBBY,
 }
+
+const SLOT_DEFS := [
+	{"slot": 0, "role": "receptionist", "title": "RECEPTIONIST · Agency Desk Operator", "model": "Business Man.glb"},
+	{"slot": 1, "role": "rescuer", "title": "RESCUER 1 · Field & Heli Crew", "model": "Swat.glb"},
+	{"slot": 2, "role": "rescuer", "title": "RESCUER 2 · Field & Heli Crew", "model": "Swat.glb"},
+	{"slot": 3, "role": "rescuer", "title": "RESCUER 3 · Field & Heli Crew", "model": "Swat.glb"},
+]
 
 var _rail: PanelContainer
 var _panels: Dictionary = {}
-var _public_lobbies: Array[Dictionary] = [
-	{"code": "RES-1042", "theme": "Alpine Night", "difficulty": "Normal", "players": 2, "max_players": 4},
-	{"code": "RES-8831", "theme": "Storm Pass", "difficulty": "Hard", "players": 3, "max_players": 4},
-]
-var _current_lobby: Dictionary = {}
+var _active_screen: Screen = Screen.MAIN_MENU
+var _nm_bound: bool = false
 
 # Live day/night widget refs
 var _day_night: DayNightSystem
@@ -28,35 +30,38 @@ var _phase_btns: Dictionary = {}
 var _speed_text_btn: Button
 var _ui_hidden: bool = false
 
-# Host controls
-var _host_privacy_btn: OptionButton
-var _host_theme_btn: OptionButton
-var _host_diff_btn: OptionButton
-var _host_players_spin: SpinBox
-var _host_code_label: Label
+# Multiplayer Setup controls
+var _mp_name_input: LineEdit
+var _mp_ws_input: LineEdit
+var _mp_join_code_input: LineEdit
+var _mp_status_label: Label
 
-# Join controls
-var _join_code_input: LineEdit
-var _join_status_label: Label
-var _public_list_box: VBoxContainer
-
-# Live lobby controls
-var _lobby_title_label: Label
-var _lobby_info_label: Label
-var _lobby_players_box: VBoxContainer
+# Live Lobby controls
+var _lobby_room_label: Label
+var _lobby_conn_badge: Label
+var _lobby_slots_box: VBoxContainer
+var _lobby_slot_buttons: Array[Button] = []
+var _lobby_slot_title_labels: Array[Label] = []
+var _lobby_slot_status_labels: Array[Label] = []
+var _lobby_status_label: Label
+var _lobby_start_btn: Button
+var _lobby_start_label: Label
 
 
 func _ready() -> void:
 	Engine.time_scale = 1.0
 	get_tree().paused = false
-	if has_node("/root/CursorGuard"):
-		get_node("/root/CursorGuard").unlock_cursor()
+	var cg := get_node_or_null("/root/CursorGuard")
+	if cg and cg.has_method("unlock_cursor"):
+		cg.call("unlock_cursor")
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
 	_find_day_night()
 	_build_sidebar_rail()
 	_build_all_screens()
 	_build_time_widget()
+	_bind_network_manager()
 	_show_screen(Screen.MAIN_MENU)
 
 	if _day_night:
@@ -67,6 +72,37 @@ func _ready() -> void:
 			_day_night.get_clock_string(),
 			_day_night.get_night_factor()
 		)
+
+
+func _gs() -> Node:
+	return get_node_or_null("/root/GameState")
+
+
+func _nm() -> Node:
+	return get_node_or_null("/root/NetworkManager")
+
+
+func _bind_network_manager() -> void:
+	if _nm_bound:
+		return
+	var nm := _nm()
+	if nm == null:
+		return
+	_nm_bound = true
+	if nm.has_signal("room_created") and not nm.is_connected("room_created", _on_nm_room_created):
+		nm.connect("room_created", _on_nm_room_created)
+	if nm.has_signal("room_joined") and not nm.is_connected("room_joined", _on_nm_room_joined):
+		nm.connect("room_joined", _on_nm_room_joined)
+	if nm.has_signal("lobby_updated") and not nm.is_connected("lobby_updated", _on_nm_lobby_updated):
+		nm.connect("lobby_updated", _on_nm_lobby_updated)
+	if nm.has_signal("game_started") and not nm.is_connected("game_started", _on_nm_game_started):
+		nm.connect("game_started", _on_nm_game_started)
+	if nm.has_signal("server_error") and not nm.is_connected("server_error", _on_nm_server_error):
+		nm.connect("server_error", _on_nm_server_error)
+	if nm.has_signal("connection_failed") and not nm.is_connected("connection_failed", _on_nm_connection_failed):
+		nm.connect("connection_failed", _on_nm_connection_failed)
+	if nm.has_signal("connection_state_changed") and not nm.is_connected("connection_state_changed", _on_nm_connection_state_changed):
+		nm.connect("connection_state_changed", _on_nm_connection_state_changed)
 
 
 func _find_day_night() -> void:
@@ -98,8 +134,6 @@ func _toggle_ui_visibility() -> void:
 
 
 func _build_sidebar_rail() -> void:
-	# Full-height matte charcoal sidebar offset slightly from the far left edge,
-	# exactly matching the reference layout so a sliver of the 3D scene peeks through on the left.
 	_rail = PanelContainer.new()
 	_rail.anchor_left = 0.042
 	_rail.anchor_right = 0.338
@@ -114,26 +148,25 @@ func _build_sidebar_rail() -> void:
 	bg_tex.texture = RescueUITheme.get_dark_grain()
 	bg_tex.content_margin_left = 26
 	bg_tex.content_margin_right = 26
-	bg_tex.content_margin_top = 34
-	bg_tex.content_margin_bottom = 26
+	bg_tex.content_margin_top = 28
+	bg_tex.content_margin_bottom = 24
 	_rail.add_theme_stylebox_override("panel", bg_tex)
 	add_child(_rail)
 
 
 func _build_all_screens() -> void:
 	_panels[Screen.MAIN_MENU] = _build_main_menu()
+	_panels[Screen.MULTIPLAYER] = _build_multiplayer()
+	_panels[Screen.LIVE_LOBBY] = _build_live_lobby()
 	_panels[Screen.HOW_TO_PLAY] = _build_how_to_play()
 	_panels[Screen.OPTIONS] = _build_options()
-	_panels[Screen.HOST] = _build_host()
-	_panels[Screen.JOIN] = _build_join()
-	_panels[Screen.PUBLIC_LOBBIES] = _build_public_lobbies()
-	_panels[Screen.LIVE_LOBBY] = _build_live_lobby()
 
 	for panel in _panels.values():
 		_rail.add_child(panel)
 
 
 func _show_screen(screen: Screen) -> void:
+	_active_screen = screen
 	for key in _panels:
 		_panels[key].visible = (key == screen)
 
@@ -142,7 +175,7 @@ func _make_screen_root() -> VBoxContainer:
 	var root_vb := VBoxContainer.new()
 	root_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root_vb.add_theme_constant_override("separation", 12)
+	root_vb.add_theme_constant_override("separation", 10)
 	return root_vb
 
 
@@ -153,7 +186,6 @@ func _build_hero_title(top_word: String, bottom_word: String, compact := false) 
 
 	var sf := RescueUITheme.get_serif_font()
 
-	# Top row with sharp tapered wings flanking the top word
 	var top_row := HBoxContainer.new()
 	top_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	top_row.add_theme_constant_override("separation", 6)
@@ -165,7 +197,7 @@ func _build_hero_title(top_word: String, bottom_word: String, compact := false) 
 	top_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if sf:
 		top_lbl.add_theme_font_override("font", sf)
-	top_lbl.add_theme_font_size_override("font_size", 46 if not compact else 28)
+	top_lbl.add_theme_font_size_override("font_size", 46 if not compact else 26)
 	top_lbl.add_theme_color_override("font_color", RescueUITheme.ACCENT_TITLE)
 	top_lbl.add_theme_color_override("font_outline_color", Color(0.05, 0.02, 0.09, 0.96))
 	top_lbl.add_theme_constant_override("outline_size", 5)
@@ -182,7 +214,7 @@ func _build_hero_title(top_word: String, bottom_word: String, compact := false) 
 	bot_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if sf:
 		bot_lbl.add_theme_font_override("font", sf)
-	bot_lbl.add_theme_font_size_override("font_size", 56 if not compact else 32)
+	bot_lbl.add_theme_font_size_override("font_size", 56 if not compact else 30)
 	bot_lbl.add_theme_color_override("font_color", RescueUITheme.ACCENT_TITLE)
 	bot_lbl.add_theme_color_override("font_outline_color", Color(0.05, 0.02, 0.09, 0.96))
 	bot_lbl.add_theme_constant_override("outline_size", 6)
@@ -191,7 +223,7 @@ func _build_hero_title(top_word: String, bottom_word: String, compact := false) 
 	vb.add_child(bot_lbl)
 
 	var crest_wrap := CenterContainer.new()
-	var crest := RescueUITheme.TitleCrestDivider.new(Vector2(150 if not compact else 110, 30 if not compact else 20))
+	var crest := RescueUITheme.TitleCrestDivider.new(Vector2(150 if not compact else 104, 30 if not compact else 18))
 	crest_wrap.add_child(crest)
 	vb.add_child(crest_wrap)
 
@@ -209,7 +241,7 @@ func _add_glyph_button(
 	var btn := Button.new()
 	btn.text = ""
 	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	btn.custom_minimum_size = Vector2(316 if primary else int(330.0 * width_ratio), 54 if primary else 42)
+	btn.custom_minimum_size = Vector2(316 if primary else int(330.0 * width_ratio), 52 if primary else 40)
 	RescueUITheme.style_button(btn, primary, RescueUITheme.ACCENT_PRIMARY, 19 if primary else 15)
 	btn.pressed.connect(callback)
 
@@ -224,13 +256,14 @@ func _add_glyph_button(
 	row.add_child(RescueUITheme.MenuGlyph.new(glyph_kind, false, g_size))
 
 	var lbl := Label.new()
+	lbl.name = "BtnText"
 	lbl.text = text.to_upper()
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var uf := RescueUITheme.get_ui_font()
 	if uf:
 		lbl.add_theme_font_override("font", uf)
-	lbl.add_theme_font_size_override("font_size", 19 if primary else 15)
+	lbl.add_theme_font_size_override("font_size", 18 if primary else 15)
 	lbl.add_theme_color_override("font_color", RescueUITheme.TEXT_PRIMARY)
 	row.add_child(lbl)
 
@@ -248,12 +281,22 @@ func _add_spacer(parent: Control, expand := false, min_h := 8) -> void:
 	parent.add_child(sp)
 
 
+func _make_field_label(text: String) -> Label:
+	var lbl := Label.new()
+	lbl.text = text.to_upper()
+	var uf := RescueUITheme.get_ui_font()
+	if uf:
+		lbl.add_theme_font_override("font", uf)
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", RescueUITheme.TEXT_MUTED)
+	return lbl
+
+
 func _build_bottom_utility_bar() -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 8)
 
-	# Left square icon button: jump Day -> Evening -> Night
 	var phase_btn := Button.new()
 	phase_btn.custom_minimum_size = Vector2(36, 32)
 	phase_btn.tooltip_text = "Cycle Time of Day [N]"
@@ -269,7 +312,6 @@ func _build_bottom_utility_bar() -> HBoxContainer:
 	)
 	row.add_child(phase_btn)
 
-	# Center wide matte button with lime accent (matches reference bottom bar)
 	var rec_btn := Button.new()
 	rec_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rec_btn.custom_minimum_size = Vector2(0, 32)
@@ -293,7 +335,6 @@ func _build_bottom_utility_bar() -> HBoxContainer:
 	rec_btn.pressed.connect(_toggle_ui_visibility)
 	row.add_child(rec_btn)
 
-	# Right square speed button
 	_speed_text_btn = Button.new()
 	_speed_text_btn.text = "12×"
 	_speed_text_btn.custom_minimum_size = Vector2(44, 32)
@@ -309,7 +350,6 @@ func _build_bottom_utility_bar() -> HBoxContainer:
 	return row
 
 
-# --- Compact Sharp Top-Right Day/Night Strip ---
 func _build_time_widget() -> void:
 	var card := PanelContainer.new()
 	card.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -393,49 +433,553 @@ func _on_time_updated(t: float, phase_label: String, clock_text: String, _nf: fl
 		RescueUITheme.style_pill_button(_phase_btns[pkey], is_active, RescueUITheme.ACCENT_PRIMARY)
 
 
-# --- 1. Main Menu (exact Arcane Blast layout & proportions) ---
+# --- 1. Main Menu ---
 func _build_main_menu() -> Control:
 	var vb := _make_screen_root()
-	_add_spacer(vb, false, 18)
+	_add_spacer(vb, false, 14)
 	vb.add_child(_build_hero_title("RESCUE", "AGENCY", false))
-	_add_spacer(vb, false, 24)
+	_add_spacer(vb, false, 18)
 
-	_add_glyph_button(vb, "NEW GAME", func(): get_tree().change_scene_to_file("res://scenes/game_world.tscn"), true, "primary", 0.96)
+	_add_glyph_button(vb, "SOLO PLAY", _on_solo_play_pressed, true, "primary", 0.96)
 	_add_spacer(vb, false, 2)
-	_add_glyph_button(vb, "HOST", func():
-		_regenerate_room_code()
-		_show_screen(Screen.HOST)
-	, false, "host", 0.72)
-	_add_glyph_button(vb, "JOIN", func():
-		_join_status_label.text = ""
-		_show_screen(Screen.JOIN)
-	, false, "join", 0.72)
-	_add_glyph_button(vb, "TRAINING", func(): get_tree().change_scene_to_file("res://scenes/tutorial_room.tscn"), false, "training", 0.72)
+	_add_glyph_button(vb, "MULTIPLAYER", _on_open_multiplayer_pressed, false, "host", 0.72)
+	_add_glyph_button(vb, "HOW TO PLAY", func(): _show_screen(Screen.HOW_TO_PLAY), false, "join", 0.72)
 	_add_glyph_button(vb, "OPTIONS", func(): _show_screen(Screen.OPTIONS), false, "options", 0.72)
 	if not OS.has_feature("web"):
+		_add_glyph_button(vb, "TRAINING", func(): get_tree().change_scene_to_file("res://scenes/tutorial_room.tscn"), false, "training", 0.72)
 		_add_glyph_button(vb, "EXIT", func(): get_tree().quit(), false, "exit", 0.72)
 
-	_add_spacer(vb, true, 12)
+	_add_spacer(vb, true, 10)
 	vb.add_child(_build_bottom_utility_bar())
 	return vb
 
 
-# --- 2. How to Play ---
-func _build_how_to_play() -> Control:
+func _on_solo_play_pressed() -> void:
+	var gs := _gs()
+	if gs:
+		if gs.has_method("reset_multiplayer_session"):
+			gs.call("reset_multiplayer_session")
+		if gs.has_method("set_multiplayer_role"):
+			gs.call("set_multiplayer_role", "rescuer")
+	get_tree().change_scene_to_file("res://scenes/game_world.tscn")
+
+
+func _on_open_multiplayer_pressed() -> void:
+	var gs := _gs()
+	if gs:
+		if _mp_name_input:
+			var dn: String = str(gs.get("display_name"))
+			_mp_name_input.text = dn if not dn.is_empty() else "Responder"
+		if _mp_ws_input:
+			var ep: String = str(gs.get("ws_endpoint"))
+			_mp_ws_input.text = ep if not ep.is_empty() else "ws://127.0.0.1:8765"
+	if _mp_status_label:
+		_mp_status_label.text = ""
+	_show_screen(Screen.MULTIPLAYER)
+
+
+# --- 2. Multiplayer Setup Screen ---
+func _build_multiplayer() -> Control:
 	var vb := _make_screen_root()
-	vb.add_child(_build_hero_title("FIELD", "GUIDE", true))
-	var info := Label.new()
-	info.text = "• Playable Roles: [1] SWAT  [2] Businessman\n• Move: WASD · Mouse Look · [C/V] 1P/3P Cam\n• Vehicles: [E/F] Enter/Exit · [W/S] Fwd/Rev · [L] Lights · [K] Siren\n• Cycle: 10m Day + 10m Night w/ Evening Sunset\n• Record: [H] Hide UI · [T] Speed · [N] Next Phase"
-	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info.add_theme_color_override("font_color", RescueUITheme.TEXT_PRIMARY)
-	info.add_theme_font_size_override("font_size", 13)
-	vb.add_child(info)
-	_add_spacer(vb, true, 12)
+	vb.add_child(_build_hero_title("CO-OP", "MULTIPLAYER", true))
+
+	var gs := _gs()
+	var init_name: String = "Responder"
+	var init_ws: String = "ws://127.0.0.1:8765"
+	if gs:
+		var dn: String = str(gs.get("display_name"))
+		if not dn.is_empty():
+			init_name = dn
+		var ep: String = str(gs.get("ws_endpoint"))
+		if not ep.is_empty():
+			init_ws = ep
+
+	vb.add_child(_make_field_label("Player Name"))
+	_mp_name_input = LineEdit.new()
+	_mp_name_input.text = init_name
+	_mp_name_input.max_length = 18
+	_mp_name_input.placeholder_text = "Responder"
+	RescueUITheme.style_input(_mp_name_input)
+	vb.add_child(_mp_name_input)
+
+	vb.add_child(_make_field_label("WebSocket Server URL"))
+	_mp_ws_input = LineEdit.new()
+	_mp_ws_input.text = init_ws
+	_mp_ws_input.placeholder_text = "ws://127.0.0.1:8765"
+	RescueUITheme.style_input(_mp_ws_input)
+	_mp_ws_input.focus_exited.connect(func(): _persist_ws_endpoint())
+	_mp_ws_input.text_submitted.connect(func(_t: String): _persist_ws_endpoint())
+	vb.add_child(_mp_ws_input)
+
+	_add_spacer(vb, false, 4)
+	_add_glyph_button(vb, "CREATE ROOM", _on_create_room_pressed, true, "primary", 0.96)
+
+	vb.add_child(_make_field_label("Join Existing Room"))
+	var join_row := HBoxContainer.new()
+	join_row.add_theme_constant_override("separation", 8)
+	_mp_join_code_input = LineEdit.new()
+	_mp_join_code_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mp_join_code_input.max_length = 4
+	_mp_join_code_input.placeholder_text = "4-Letter Code (e.g. RESQ)"
+	RescueUITheme.style_input(_mp_join_code_input)
+	_mp_join_code_input.text_changed.connect(_on_join_code_text_changed)
+	join_row.add_child(_mp_join_code_input)
+
+	var join_btn := Button.new()
+	join_btn.text = "JOIN ROOM"
+	join_btn.custom_minimum_size = Vector2(118, 38)
+	RescueUITheme.style_button(join_btn, false, RescueUITheme.ACCENT_CYAN, 13)
+	join_btn.pressed.connect(_on_join_room_pressed)
+	join_row.add_child(join_btn)
+	vb.add_child(join_row)
+
+	_mp_status_label = Label.new()
+	_mp_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mp_status_label.custom_minimum_size = Vector2(0, 32)
+	_mp_status_label.add_theme_font_size_override("font_size", 12)
+	_mp_status_label.add_theme_color_override("font_color", Color(1.0, 0.48, 0.56))
+	vb.add_child(_mp_status_label)
+
+	_add_spacer(vb, true, 6)
 	_add_glyph_button(vb, "BACK", func(): _show_screen(Screen.MAIN_MENU), false, "back", 0.72)
 	return vb
 
 
-# --- 3. Options / Settings ---
+func _on_join_code_text_changed(new_text: String) -> void:
+	if _mp_join_code_input == null:
+		return
+	var filtered := ""
+	for i in range(new_text.length()):
+		var ch := new_text[i].to_upper()
+		if ch >= "A" and ch <= "Z":
+			filtered += ch
+	if filtered.length() > 4:
+		filtered = filtered.substr(0, 4)
+	if filtered != new_text:
+		var caret: int = _mp_join_code_input.caret_column
+		_mp_join_code_input.text = filtered
+		_mp_join_code_input.caret_column = mini(caret, filtered.length())
+
+
+func _sanitize_player_name() -> String:
+	var raw := _mp_name_input.text.strip_edges() if _mp_name_input else ""
+	if raw.is_empty():
+		raw = "Responder"
+	if raw.length() > 18:
+		raw = raw.substr(0, 18)
+	if _mp_name_input:
+		_mp_name_input.text = raw
+	var gs := _gs()
+	if gs:
+		gs.set("display_name", raw)
+	return raw
+
+
+func _persist_ws_endpoint() -> String:
+	var url := _mp_ws_input.text.strip_edges() if _mp_ws_input else "ws://127.0.0.1:8765"
+	if url.is_empty():
+		url = "ws://127.0.0.1:8765"
+	if _mp_ws_input:
+		_mp_ws_input.text = url
+	var gs := _gs()
+	if gs and gs.has_method("save_ws_endpoint"):
+		gs.call("save_ws_endpoint", url)
+	return url
+
+
+func _random_4_letter_code() -> String:
+	const LETTERS := "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	var code := ""
+	for _i in range(4):
+		code += LETTERS[randi() % LETTERS.length()]
+	return code
+
+
+func _set_mp_status(msg: String, color: Color = Color(1.0, 0.48, 0.56)) -> void:
+	if _mp_status_label:
+		_mp_status_label.add_theme_color_override("font_color", color)
+		_mp_status_label.text = msg
+
+
+func _on_create_room_pressed() -> void:
+	_bind_network_manager()
+	var pname := _sanitize_player_name()
+	var ws_url := _persist_ws_endpoint()
+	var code := _random_4_letter_code()
+	var nm := _nm()
+	if nm == null:
+		_set_mp_status("NetworkManager is unavailable offline. Use SOLO PLAY or start multiplayer host.", Color(1.0, 0.56, 0.44))
+		return
+	_set_mp_status("Connecting to %s..." % ws_url, RescueUITheme.ACCENT_CYAN)
+	nm.call("connect_and_create_room", ws_url, pname, code)
+
+
+func _on_join_room_pressed() -> void:
+	_bind_network_manager()
+	var pname := _sanitize_player_name()
+	var ws_url := _persist_ws_endpoint()
+	var code := _mp_join_code_input.text.strip_edges().to_upper() if _mp_join_code_input else ""
+	if code.length() != 4:
+		_set_mp_status("Enter a 4-letter A-Z room code (e.g. RESQ).", Color(1.0, 0.48, 0.56))
+		return
+	var nm := _nm()
+	if nm == null:
+		_set_mp_status("NetworkManager is unavailable offline. Use SOLO PLAY or start multiplayer host.", Color(1.0, 0.56, 0.44))
+		return
+	_set_mp_status("Joining room %s..." % code, RescueUITheme.ACCENT_CYAN)
+	nm.call("connect_and_join_room", ws_url, code, pname)
+
+
+# --- 3. Live Lobby Screen ---
+func _build_live_lobby() -> Control:
+	var vb := _make_screen_root()
+	vb.add_child(_build_hero_title("MISSION", "LOBBY", true))
+
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 8)
+	_lobby_room_label = Label.new()
+	_lobby_room_label.text = "ROOM: ----"
+	_lobby_room_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var uf := RescueUITheme.get_ui_font()
+	if uf:
+		_lobby_room_label.add_theme_font_override("font", uf)
+	_lobby_room_label.add_theme_font_size_override("font_size", 16)
+	_lobby_room_label.add_theme_color_override("font_color", RescueUITheme.ACCENT_TITLE)
+	hdr.add_child(_lobby_room_label)
+
+	_lobby_conn_badge = Label.new()
+	_lobby_conn_badge.text = "CONNECTING..."
+	if uf:
+		_lobby_conn_badge.add_theme_font_override("font", uf)
+	_lobby_conn_badge.add_theme_font_size_override("font_size", 11)
+	_lobby_conn_badge.add_theme_color_override("font_color", RescueUITheme.ACCENT_AMBER)
+	hdr.add_child(_lobby_conn_badge)
+	vb.add_child(hdr)
+
+	_lobby_slots_box = VBoxContainer.new()
+	_lobby_slots_box.add_theme_constant_override("separation", 7)
+	vb.add_child(_lobby_slots_box)
+
+	_lobby_slot_buttons.clear()
+	_lobby_slot_title_labels.clear()
+	_lobby_slot_status_labels.clear()
+
+	for slot_def in SLOT_DEFS:
+		var idx: int = int(slot_def["slot"])
+		var is_rec: bool = (slot_def["role"] == "receptionist")
+		var accent := RescueUITheme.ACCENT_AMBER if is_rec else RescueUITheme.ACCENT_CYAN
+
+		var btn := Button.new()
+		btn.text = ""
+		btn.custom_minimum_size = Vector2(0, 52)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		RescueUITheme.style_button(btn, false, accent, 12)
+		var captured_idx := idx
+		btn.pressed.connect(func(): _on_slot_clicked(captured_idx))
+
+		var slot_vb := VBoxContainer.new()
+		slot_vb.set_anchors_preset(Control.PRESET_FULL_RECT)
+		slot_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+		slot_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot_vb.add_theme_constant_override("separation", 2)
+		btn.add_child(slot_vb)
+
+		var title_lbl := Label.new()
+		title_lbl.text = "%s [%s]" % [slot_def["title"], slot_def["model"]]
+		title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if uf:
+			title_lbl.add_theme_font_override("font", uf)
+		title_lbl.add_theme_font_size_override("font_size", 11)
+		title_lbl.add_theme_color_override("font_color", accent)
+		slot_vb.add_child(title_lbl)
+
+		var occ_lbl := Label.new()
+		occ_lbl.text = "OPEN · CLICK TO CLAIM"
+		occ_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if uf:
+			occ_lbl.add_theme_font_override("font", uf)
+		occ_lbl.add_theme_font_size_override("font_size", 13)
+		occ_lbl.add_theme_color_override("font_color", RescueUITheme.TEXT_MUTED)
+		slot_vb.add_child(occ_lbl)
+
+		_lobby_slots_box.add_child(btn)
+		_lobby_slot_buttons.append(btn)
+		_lobby_slot_title_labels.append(title_lbl)
+		_lobby_slot_status_labels.append(occ_lbl)
+
+	_lobby_status_label = Label.new()
+	_lobby_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_lobby_status_label.custom_minimum_size = Vector2(0, 22)
+	_lobby_status_label.add_theme_font_size_override("font_size", 12)
+	_lobby_status_label.add_theme_color_override("font_color", Color(1.0, 0.48, 0.56))
+	vb.add_child(_lobby_status_label)
+
+	_add_spacer(vb, true, 4)
+	_lobby_start_btn = _add_glyph_button(vb, "START MISSION", _on_start_mission_pressed, true, "primary", 0.96)
+	_lobby_start_btn.add_theme_stylebox_override(
+		"disabled",
+		RescueUITheme.make_sharp_box(Color(0.19, 0.19, 0.22, 0.92), Color(1.0, 1.0, 1.0, 0.12), 18, 12, 1)
+	)
+	_lobby_start_label = _lobby_start_btn.find_child("BtnText", true, false) as Label
+
+	_add_glyph_button(vb, "LEAVE", _on_leave_lobby_pressed, false, "back", 0.72)
+	_refresh_lobby_ui()
+	return vb
+
+
+func _on_slot_clicked(slot_idx: int) -> void:
+	var gs := _gs()
+	var nm := _nm()
+	if gs == null or nm == null:
+		return
+
+	var players_raw = gs.get("lobby_players")
+	var players: Dictionary = players_raw if players_raw is Dictionary else {}
+	var my_id: String = str(gs.get("player_id"))
+
+	for pid in players.keys():
+		var entry = players[pid]
+		if entry is Dictionary and int(entry.get("slot", -1)) == slot_idx:
+			var occ_id := str(entry.get("player_id", pid))
+			if occ_id == my_id:
+				return
+			if _lobby_status_label:
+				_lobby_status_label.add_theme_color_override("font_color", Color(1.0, 0.48, 0.56))
+				_lobby_status_label.text = "Slot %d is already claimed by %s." % [slot_idx + 1, str(entry.get("name", "Player"))]
+			return
+
+	if _lobby_status_label:
+		_lobby_status_label.text = ""
+	var role := "receptionist" if slot_idx == 0 else "rescuer"
+	nm.call("claim_role", role, slot_idx)
+
+
+func _on_start_mission_pressed() -> void:
+	var gs := _gs()
+	var nm := _nm()
+	if gs == null or nm == null:
+		return
+	if not bool(gs.get("is_host")):
+		return
+	nm.call("start_game", {})
+
+
+func _on_leave_lobby_pressed() -> void:
+	var nm := _nm()
+	if nm and nm.has_method("disconnect_from_server"):
+		nm.call("disconnect_from_server", false)
+	var gs := _gs()
+	if gs and gs.has_method("reset_multiplayer_session"):
+		gs.call("reset_multiplayer_session")
+	if _lobby_status_label:
+		_lobby_status_label.text = ""
+	_show_screen(Screen.MAIN_MENU)
+
+
+func _refresh_lobby_ui() -> void:
+	var gs := _gs()
+	var code := "----"
+	var my_id := ""
+	var host_flag := false
+	var players: Dictionary = {}
+	if gs:
+		var rc := str(gs.get("room_code"))
+		if not rc.is_empty():
+			code = rc
+		my_id = str(gs.get("player_id"))
+		host_flag = bool(gs.get("is_host"))
+		var lp = gs.get("lobby_players")
+		if lp is Dictionary:
+			players = lp
+
+	if _lobby_room_label:
+		_lobby_room_label.text = "ROOM: %s" % code
+
+	var slot_occupants: Dictionary = {}
+	for pid in players.keys():
+		var entry = players[pid]
+		if entry is Dictionary:
+			var s_idx: int = int(entry.get("slot", -1))
+			if s_idx >= 0 and s_idx < SLOT_DEFS.size() and not slot_occupants.has(s_idx):
+				slot_occupants[s_idx] = entry
+
+	for idx in range(SLOT_DEFS.size()):
+		if idx >= _lobby_slot_buttons.size():
+			continue
+		var btn := _lobby_slot_buttons[idx]
+		var occ_lbl := _lobby_slot_status_labels[idx]
+		var slot_def: Dictionary = SLOT_DEFS[idx]
+		var is_rec: bool = (slot_def["role"] == "receptionist")
+		var accent := RescueUITheme.ACCENT_AMBER if is_rec else RescueUITheme.ACCENT_CYAN
+
+		if slot_occupants.has(idx):
+			var occ: Dictionary = slot_occupants[idx]
+			var occ_id: String = str(occ.get("player_id", ""))
+			var occ_name: String = str(occ.get("name", "Responder"))
+			var badges := ""
+			if bool(occ.get("is_host", false)):
+				badges += " (HOST)"
+			if occ_id == my_id and not my_id.is_empty():
+				badges += " (YOU)"
+			occ_lbl.text = "%s%s" % [occ_name, badges]
+			var is_me := (occ_id == my_id and not my_id.is_empty())
+			btn.disabled = not is_me
+			if is_me:
+				occ_lbl.add_theme_color_override("font_color", RescueUITheme.ACCENT_LIME)
+				btn.add_theme_stylebox_override(
+					"normal",
+					RescueUITheme.make_sharp_box(Color(0.18, 0.23, 0.19, 0.96), RescueUITheme.ACCENT_LIME, 12, 6, 1)
+				)
+				btn.add_theme_stylebox_override(
+					"hover",
+					RescueUITheme.make_sharp_box(Color(0.20, 0.26, 0.21, 0.98), RescueUITheme.ACCENT_LIME, 12, 6, 1)
+				)
+			else:
+				occ_lbl.add_theme_color_override("font_color", RescueUITheme.TEXT_PRIMARY)
+				var locked_box := RescueUITheme.make_sharp_box(Color(0.17, 0.17, 0.20, 0.94), Color(accent.r, accent.g, accent.b, 0.35), 12, 6, 1)
+				btn.add_theme_stylebox_override("normal", locked_box)
+				btn.add_theme_stylebox_override("disabled", locked_box)
+		else:
+			btn.disabled = false
+			occ_lbl.text = "OPEN · CLICK TO CLAIM"
+			occ_lbl.add_theme_color_override("font_color", RescueUITheme.TEXT_MUTED)
+			btn.add_theme_stylebox_override(
+				"normal",
+				RescueUITheme.make_sharp_box(RescueUITheme.BG_BTN, Color(accent.r, accent.g, accent.b, 0.25), 12, 6, 1)
+			)
+			btn.add_theme_stylebox_override(
+				"hover",
+				RescueUITheme.make_sharp_box(RescueUITheme.BG_BTN_HOVER, accent, 12, 6, 1)
+			)
+
+	if _lobby_start_btn:
+		_lobby_start_btn.disabled = not host_flag
+	if _lobby_start_label:
+		_lobby_start_label.text = "START MISSION" if host_flag else "WAITING FOR HOST..."
+		_lobby_start_label.add_theme_color_override(
+			"font_color",
+			RescueUITheme.TEXT_PRIMARY if host_flag else RescueUITheme.TEXT_MUTED
+		)
+
+
+func _sync_local_player_from_lobby(players: Dictionary) -> void:
+	var gs := _gs()
+	if gs == null:
+		return
+	gs.set("lobby_players", players)
+	var my_id := str(gs.get("player_id"))
+	if not my_id.is_empty() and players.has(my_id) and players[my_id] is Dictionary:
+		var entry: Dictionary = players[my_id]
+		gs.set("is_host", bool(entry.get("is_host", false)))
+		if gs.has_method("set_multiplayer_role"):
+			gs.call("set_multiplayer_role", str(entry.get("role", "rescuer")))
+
+
+# --- NetworkManager Signal Handlers ---
+func _on_nm_room_created(p_room_code: String, p_player_id: String, p_lobby_players: Dictionary) -> void:
+	var gs := _gs()
+	if gs:
+		gs.set("room_code", p_room_code)
+		gs.set("player_id", p_player_id)
+		gs.set("multiplayer_active", true)
+		gs.set("is_host", bool(p_lobby_players.get(p_player_id, {}).get("is_host", true)))
+		_sync_local_player_from_lobby(p_lobby_players)
+	if _mp_status_label:
+		_mp_status_label.text = ""
+	if _lobby_status_label:
+		_lobby_status_label.text = ""
+	if _lobby_conn_badge:
+		_lobby_conn_badge.text = "CONNECTED"
+		_lobby_conn_badge.add_theme_color_override("font_color", RescueUITheme.ACCENT_LIME)
+	_refresh_lobby_ui()
+	_show_screen(Screen.LIVE_LOBBY)
+
+
+func _on_nm_room_joined(p_room_code: String, p_player_id: String, p_lobby_players: Dictionary) -> void:
+	var gs := _gs()
+	if gs:
+		gs.set("room_code", p_room_code)
+		gs.set("player_id", p_player_id)
+		gs.set("multiplayer_active", true)
+		gs.set("is_host", bool(p_lobby_players.get(p_player_id, {}).get("is_host", false)))
+		_sync_local_player_from_lobby(p_lobby_players)
+	if _mp_status_label:
+		_mp_status_label.text = ""
+	if _lobby_status_label:
+		_lobby_status_label.text = ""
+	if _lobby_conn_badge:
+		_lobby_conn_badge.text = "CONNECTED"
+		_lobby_conn_badge.add_theme_color_override("font_color", RescueUITheme.ACCENT_LIME)
+	_refresh_lobby_ui()
+	_show_screen(Screen.LIVE_LOBBY)
+
+
+func _on_nm_lobby_updated(p_lobby_players: Dictionary) -> void:
+	_sync_local_player_from_lobby(p_lobby_players)
+	_refresh_lobby_ui()
+
+
+func _on_nm_game_started(start_payload: Dictionary) -> void:
+	var gs := _gs()
+	if gs:
+		gs.set("multiplayer_active", true)
+		if start_payload.has("players") and start_payload["players"] is Dictionary:
+			_sync_local_player_from_lobby(start_payload["players"])
+		else:
+			var lp = gs.get("lobby_players")
+			if lp is Dictionary:
+				_sync_local_player_from_lobby(lp)
+	get_tree().change_scene_to_file("res://scenes/game_world.tscn")
+
+
+func _on_nm_server_error(code: String, message: String) -> void:
+	var formatted := ("[%s] %s" % [code, message]) if not code.is_empty() else message
+	if _active_screen == Screen.LIVE_LOBBY:
+		if _lobby_status_label:
+			_lobby_status_label.add_theme_color_override("font_color", Color(1.0, 0.48, 0.56))
+			_lobby_status_label.text = formatted
+	else:
+		_set_mp_status(formatted, Color(1.0, 0.48, 0.56))
+
+
+func _on_nm_connection_failed(reason: String) -> void:
+	if _active_screen == Screen.LIVE_LOBBY:
+		if _lobby_conn_badge:
+			_lobby_conn_badge.text = "DISCONNECTED"
+			_lobby_conn_badge.add_theme_color_override("font_color", Color(1.0, 0.48, 0.56))
+		if _lobby_status_label:
+			_lobby_status_label.add_theme_color_override("font_color", Color(1.0, 0.48, 0.56))
+			_lobby_status_label.text = reason
+	else:
+		_set_mp_status(reason, Color(1.0, 0.48, 0.56))
+
+
+func _on_nm_connection_state_changed(connected: bool, status_text: String) -> void:
+	var label_txt := status_text.to_upper() if not status_text.is_empty() else ("CONNECTED" if connected else "DISCONNECTED")
+	var col := RescueUITheme.ACCENT_LIME if connected else (RescueUITheme.ACCENT_AMBER if "CONNECT" in label_txt else Color(1.0, 0.48, 0.56))
+	if _lobby_conn_badge:
+		_lobby_conn_badge.text = label_txt
+		_lobby_conn_badge.add_theme_color_override("font_color", col)
+	if _active_screen == Screen.MULTIPLAYER and _mp_status_label and not status_text.is_empty():
+		_set_mp_status(status_text, col)
+
+
+# --- 4. How to Play ---
+func _build_how_to_play() -> Control:
+	var vb := _make_screen_root()
+	vb.add_child(_build_hero_title("FIELD", "GUIDE", true))
+	var info := Label.new()
+	info.text = "• Co-op Roles (Lobby-Locked):\n  - Receptionist (Business Man.glb): Operates HQ Dispatch Desk [F], accepts emergency calls, and forwards missions to the field crew.\n  - Rescuers (Swat.glb): Field & 3-Seat Helicopter crew — drive Rescue Truck, fly & rappel from Rescue Heli, dig snow, break ice, and stabilize victims.\n• Hotbar Tools: [1-9] Select Tool (Spade, Pickaxe, Medkit, Flare, Flashlight, etc.)\n• Move: WASD · Mouse Look · [C/V] 1P/3P Cam\n• Vehicles & Heli: [E/F] Enter/Exit · [W/S] Throttle · [L] Lights · [K] Siren\n• World: [M] Minimap · [H] Hide UI · [T] Speed · [N] Next Phase"
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.add_theme_color_override("font_color", RescueUITheme.TEXT_PRIMARY)
+	info.add_theme_font_size_override("font_size", 12)
+	vb.add_child(info)
+	_add_spacer(vb, true, 8)
+	_add_glyph_button(vb, "BACK", func(): _show_screen(Screen.MAIN_MENU), false, "back", 0.72)
+	return vb
+
+
+# --- 5. Options / Settings ---
 func _build_options() -> Control:
 	var vb := _make_screen_root()
 	vb.add_child(_build_hero_title("SYSTEM", "OPTIONS", true))
@@ -488,7 +1032,7 @@ func _build_options() -> Control:
 	var controls := VBoxContainer.new()
 	controls.name = "KEYS"
 	var ctrl_label := Label.new()
-	ctrl_label.text = "WASD — Move / Drive\nMouse — Look\nE / F — Enter / Exit Vehicle\nT — Cycle Time Speed\nN — Next Day/Night Phase\nH — Hide / Show UI\nEsc — Cursor / Pause"
+	ctrl_label.text = "WASD — Move / Drive\nMouse — Look\n1-9 — Hotbar Tools\nE / F — Enter / Exit / Desk\nC / V — Camera View\nM — Minimap\nT — Cycle Time Speed\nN — Next Day/Night Phase\nH — Hide / Show UI\nEsc — Cursor / Pause"
 	controls.add_child(ctrl_label)
 	tabs.add_child(controls)
 
@@ -496,201 +1040,3 @@ func _build_options() -> Control:
 	_add_glyph_button(vb, "HOW TO PLAY", func(): _show_screen(Screen.HOW_TO_PLAY), false, "training", 0.72)
 	_add_glyph_button(vb, "BACK", func(): _show_screen(Screen.MAIN_MENU), false, "back", 0.72)
 	return vb
-
-
-# --- 4. Host / Server Options ---
-func _build_host() -> Control:
-	var vb := _make_screen_root()
-	vb.add_child(_build_hero_title("HOST", "SQUAD", true))
-
-	_host_privacy_btn = _add_option_row(vb, "Privacy", ["Private", "Public"])
-	_host_theme_btn = _add_option_row(vb, "Atmosphere", ["Winter Evening", "Alpine Day", "Night Ops"])
-	_host_diff_btn = _add_option_row(vb, "Difficulty", ["Easy", "Normal", "Hard"])
-
-	var players_row := HBoxContainer.new()
-	var players_lbl := Label.new()
-	players_lbl.text = "Max Players"
-	players_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	players_row.add_child(players_lbl)
-	_host_players_spin = SpinBox.new()
-	_host_players_spin.min_value = 1
-	_host_players_spin.max_value = 4
-	_host_players_spin.value = 4
-	players_row.add_child(_host_players_spin)
-	vb.add_child(players_row)
-
-	var code_row := HBoxContainer.new()
-	code_row.add_theme_constant_override("separation", 8)
-	_host_code_label = Label.new()
-	_host_code_label.text = "Code: ----"
-	_host_code_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_host_code_label.add_theme_color_override("font_color", RescueUITheme.ACCENT_TITLE)
-	code_row.add_child(_host_code_label)
-	var new_btn := Button.new()
-	new_btn.text = "NEW"
-	RescueUITheme.style_button(new_btn, false, RescueUITheme.ACCENT_PRIMARY, 12)
-	new_btn.pressed.connect(_regenerate_room_code)
-	code_row.add_child(new_btn)
-	vb.add_child(code_row)
-
-	_add_spacer(vb, true, 12)
-	_add_glyph_button(vb, "CREATE", _on_create_lobby_pressed, true, "primary", 0.96)
-	_add_glyph_button(vb, "BACK", func(): _show_screen(Screen.MAIN_MENU), false, "back", 0.72)
-	return vb
-
-
-func _add_option_row(parent: Control, label_text: String, items: Array[String]) -> OptionButton:
-	var row := HBoxContainer.new()
-	var lbl := Label.new()
-	lbl.text = label_text
-	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(lbl)
-	var opt := OptionButton.new()
-	for item in items:
-		opt.add_item(item)
-	RescueUITheme.style_input(opt)
-	row.add_child(opt)
-	parent.add_child(row)
-	return opt
-
-
-func _regenerate_room_code() -> void:
-	var code := "RES-%04d" % randi_range(1000, 9999)
-	_host_code_label.text = "Code: %s" % code
-	_host_code_label.set_meta("code", code)
-
-
-func _on_create_lobby_pressed() -> void:
-	var is_public := (_host_privacy_btn.selected == 1)
-	var lobby := {
-		"code": _host_code_label.get_meta("code", "RES-0000"),
-		"public": is_public,
-		"theme": _host_theme_btn.get_item_text(_host_theme_btn.selected),
-		"difficulty": _host_diff_btn.get_item_text(_host_diff_btn.selected),
-		"players": 1,
-		"max_players": int(_host_players_spin.value),
-	}
-	if is_public:
-		_public_lobbies.append(lobby)
-		_refresh_public_lobbies()
-		_show_screen(Screen.PUBLIC_LOBBIES)
-	else:
-		_enter_live_lobby(lobby)
-
-
-# --- 5. Join ---
-func _build_join() -> Control:
-	var vb := _make_screen_root()
-	vb.add_child(_build_hero_title("JOIN", "SQUAD", true))
-
-	_join_code_input = LineEdit.new()
-	_join_code_input.placeholder_text = "Room Code (e.g. RES-1234)"
-	RescueUITheme.style_input(_join_code_input)
-	vb.add_child(_join_code_input)
-
-	_join_status_label = Label.new()
-	_join_status_label.add_theme_color_override("font_color", Color(1.0, 0.48, 0.56))
-	vb.add_child(_join_status_label)
-
-	_add_spacer(vb, true, 12)
-	_add_glyph_button(vb, "CONNECT", _on_join_by_code, true, "primary", 0.96)
-	_add_glyph_button(vb, "PUBLIC", func():
-		_refresh_public_lobbies()
-		_show_screen(Screen.PUBLIC_LOBBIES)
-	, false, "host", 0.72)
-	_add_glyph_button(vb, "BACK", func(): _show_screen(Screen.MAIN_MENU), false, "back", 0.72)
-	return vb
-
-
-func _on_join_by_code() -> void:
-	var code := _join_code_input.text.strip_edges()
-	if code.is_empty():
-		_join_status_label.text = "Please enter a room code."
-		return
-	_enter_live_lobby({
-		"code": code,
-		"public": false,
-		"theme": "Winter Evening",
-		"difficulty": "Normal",
-		"players": 2,
-		"max_players": 4,
-	})
-
-
-# --- 6. Public Lobbies ---
-func _build_public_lobbies() -> Control:
-	var vb := _make_screen_root()
-	vb.add_child(_build_hero_title("PUBLIC", "LOBBIES", true))
-
-	_public_list_box = VBoxContainer.new()
-	_public_list_box.add_theme_constant_override("separation", 8)
-	vb.add_child(_public_list_box)
-
-	_add_spacer(vb, true, 12)
-	_add_glyph_button(vb, "REFRESH", _refresh_public_lobbies, false, "join", 0.72)
-	_add_glyph_button(vb, "BACK", func(): _show_screen(Screen.JOIN), false, "back", 0.72)
-	return vb
-
-
-func _refresh_public_lobbies() -> void:
-	for child in _public_list_box.get_children():
-		child.queue_free()
-	for lobby in _public_lobbies:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		var lbl := Label.new()
-		lbl.text = "%s · %s (%d/%d)" % [lobby["code"], lobby["theme"], lobby["players"], lobby["max_players"]]
-		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		lbl.add_theme_font_size_override("font_size", 12)
-		row.add_child(lbl)
-		var jb := Button.new()
-		jb.text = "JOIN"
-		RescueUITheme.style_button(jb, false, RescueUITheme.ACCENT_PRIMARY, 11)
-		jb.pressed.connect(func(): _enter_live_lobby(lobby))
-		row.add_child(jb)
-		_public_list_box.add_child(row)
-
-
-# --- 7. Live Lobby ---
-func _build_live_lobby() -> Control:
-	var vb := _make_screen_root()
-	var title_box := _build_hero_title("SQUAD", "BRIEFING", true)
-	vb.add_child(title_box)
-	_lobby_title_label = title_box.get_child(1) as Label
-
-	_lobby_info_label = Label.new()
-	_lobby_info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_lobby_info_label.add_theme_color_override("font_color", RescueUITheme.ACCENT_TITLE)
-	_lobby_info_label.add_theme_font_size_override("font_size", 12)
-	vb.add_child(_lobby_info_label)
-
-	_lobby_players_box = VBoxContainer.new()
-	_lobby_players_box.add_theme_constant_override("separation", 6)
-	vb.add_child(_lobby_players_box)
-
-	_add_spacer(vb, true, 12)
-	_add_glyph_button(vb, "DEPLOY", _on_start_game_pressed, true, "primary", 0.96)
-	_add_glyph_button(vb, "LEAVE", func(): _show_screen(Screen.MAIN_MENU), false, "back", 0.72)
-	return vb
-
-
-func _on_start_game_pressed() -> void:
-	get_tree().change_scene_to_file("res://scenes/game_world.tscn")
-
-
-func _enter_live_lobby(lobby: Dictionary) -> void:
-	_current_lobby = lobby
-	if _lobby_title_label:
-		_lobby_title_label.text = "PUBLIC" if lobby.get("public", false) else "PRIVATE"
-	_lobby_info_label.text = "%s · %s · %s" % [lobby["code"], lobby["theme"], lobby["difficulty"]]
-
-	for child in _lobby_players_box.get_children():
-		child.queue_free()
-	for i in range(lobby["max_players"]):
-		var slot := Label.new()
-		var occupied: bool = i < lobby["players"]
-		slot.text = "RESPONDER %d: %s" % [i + 1, "CONNECTED" if occupied else "OPEN"]
-		slot.add_theme_color_override("font_color", RescueUITheme.ACCENT_LIME if occupied else RescueUITheme.TEXT_MUTED)
-		_lobby_players_box.add_child(slot)
-
-	_show_screen(Screen.LIVE_LOBBY)

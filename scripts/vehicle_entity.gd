@@ -26,6 +26,8 @@ var lights_on: bool = false
 var siren_on: bool = false
 var use_cockpit_cam: bool = false
 var fuel: float = 100.0
+var driver_player_id: String = ""
+var local_player_id: String = ""
 
 var _player_ref: CharacterBody3D = null
 var _player_in_zone: bool = false
@@ -93,7 +95,8 @@ func _on_zone_entered(body: Node) -> void:
 		_player_ref = body as CharacterBody3D
 		_player_in_zone = true
 		if not is_active and not is_transitioning:
-			interaction_prompt_changed.emit(vehicle_display_name, enter_prompt, true)
+			var p_txt: String = enter_prompt if can_board_multiplayer() else "Vehicle / Seats Occupied"
+			interaction_prompt_changed.emit(vehicle_display_name, p_txt, true)
 
 
 func _on_zone_exited(body: Node) -> void:
@@ -102,8 +105,33 @@ func _on_zone_exited(body: Node) -> void:
 		interaction_prompt_changed.emit(vehicle_display_name, "", false)
 
 
+func set_local_player_id(pid: String) -> void:
+	local_player_id = pid
+
+
+func set_remote_driver(pid: String) -> void:
+	driver_player_id = pid
+
+
+func release_player_seat(pid: String) -> void:
+	if pid != "" and driver_player_id == pid:
+		driver_player_id = ""
+	if physics_body and physics_body.has_method("release_player_seat"):
+		physics_body.call("release_player_seat", pid)
+
+
+func can_board_multiplayer() -> bool:
+	if physics_body and physics_body.has_method("can_board_multiplayer"):
+		return bool(physics_body.call("can_board_multiplayer"))
+	if driver_player_id != "" and driver_player_id != local_player_id:
+		return false
+	return true
+
+
 func can_enter() -> bool:
-	return _player_in_zone and not is_active and not is_transitioning and _player_ref != null
+	if not (_player_in_zone and not is_active and not is_transitioning and _player_ref != null):
+		return false
+	return can_board_multiplayer()
 
 
 func get_active_camera() -> Camera3D:
@@ -144,6 +172,15 @@ func _play_player_clip(player: Node, want_substr: String) -> void:
 func enter_vehicle(player: CharacterBody3D) -> void:
 	if is_active or is_transitioning or player == null:
 		return
+	if not can_board_multiplayer():
+		interaction_prompt_changed.emit(vehicle_display_name, "Vehicle / Seats Occupied", true)
+		return
+	if physics_body and physics_body.has_method("prepare_local_boarding"):
+		if not bool(physics_body.call("prepare_local_boarding")):
+			interaction_prompt_changed.emit(vehicle_display_name, "Vehicle / Seats Occupied", true)
+			return
+	if physics_body and not physics_body.has_method("can_board_multiplayer"):
+		driver_player_id = local_player_id if local_player_id != "" else "local"
 	_player_ref = player
 	_player_orig_parent = player.get_parent()
 	is_transitioning = true
@@ -278,6 +315,9 @@ func exit_vehicle() -> void:
 		player.set_third_person(false)
 
 	interaction_prompt_changed.emit(vehicle_display_name, enter_prompt if _player_in_zone else "", _player_in_zone)
+	if physics_body and not physics_body.has_method("can_board_multiplayer"):
+		if driver_player_id == local_player_id or driver_player_id == "local":
+			driver_player_id = ""
 	active_state_changed.emit(false)
 	_on_exited()
 
@@ -332,6 +372,8 @@ func _apply_vehicle_camera() -> void:
 
 func handle_shared_input(event: InputEvent) -> bool:
 	if not is_active or is_transitioning:
+		return false
+	if is_instance_valid(_player_ref) and _player_ref.has_method("is_input_blocked") and bool(_player_ref.call("is_input_blocked")):
 		return false
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var sens := mouse_sensitivity

@@ -5,6 +5,7 @@ const HQGearRackScript := preload("res://scripts/hq_gear_rack.gd")
 const ItemControllerScript := preload("res://scripts/item_controller.gd")
 const HudMinimapScript := preload("res://scripts/hud_minimap.gd")
 const WorldNameTagScript := preload("res://scripts/world_name_tag.gd")
+const RemotePlayerScript := preload("res://scripts/remote_player.gd")
 
 enum ControllerState { ON_FOOT, IN_CAR, IN_HELI }
 
@@ -42,6 +43,8 @@ var _vehicles: Array[VehicleEntity] = []
 var _active_vehicle: VehicleEntity = null
 var _controller_state: ControllerState = ControllerState.ON_FOOT
 var _ai_crew: Array[RescueAINpc] = []
+var _remote_players: Dictionary = {} # player_id -> RemotePlayer
+var _webgl_opts_applied: bool = false
 
 # Character models from tutorial room
 const CHARACTER_MODELS := {
@@ -50,6 +53,8 @@ const CHARACTER_MODELS := {
 }
 
 const ROLE_COLORS := {
+	"Receptionist": Color(0.98, 0.72, 0.24),
+	"Rescuer": Color(0.38, 0.88, 1.0),
 	"SWAT": Color(0.28, 0.62, 1.0),
 	"Businessman": Color(0.98, 0.68, 0.20),
 	"None": Color(0.55, 0.72, 0.90),
@@ -70,7 +75,7 @@ func _ready() -> void:
 	_player = $Player
 
 	if OS.has_feature("web"):
-		RenderingServer.directional_shadow_atlas_set_size(2048, true)
+		RenderingServer.directional_shadow_atlas_set_size(1024, true)
 
 	# 20-minute real-time cycle: 10 min Day + 10 min Night
 	day_night = DayNightSystem.new()
@@ -151,11 +156,13 @@ func _ready() -> void:
 	add_child(hud_minimap)
 	hud_minimap.setup(_player, get_node_or_null("RescueCar") as Node3D, get_node_or_null("RescueHeli") as Node3D, mission_manager)
 
-	# Nametags kept strictly on player/NPC characters (removed from landmarks, cars, tools & gear rack)
+	_setup_multiplayer_integration()
+	if OS.has_feature("web"):
+		apply_webgl_runtime_optimizations(false)
 
-	if GameState.selected_role != "None":
-		if _player and _player.has_method("set_character_model"):
-			_player.set_character_model(GameState.selected_character_model)
+	# Nametags kept strictly on player/NPC characters (removed from landmarks, cars, tools & gear rack)
+	if _player and _player.has_method("refresh_name_tag"):
+		_player.call("refresh_name_tag")
 	_apply_player_shading()
 	_update_hud()
 	_on_time_updated(
@@ -168,8 +175,8 @@ func _ready() -> void:
 	if _player and _player.has_method("set_third_person"):
 		_player.set_third_person(false)
 
-	# Spawn safely on the HQ Compound Pad facing the rescue trucks, helicopters, and WINTER RESCUE HQ sign!
-	_teleport_to("HQ Rescue Base", Vector3(15.0, 31.5, -24.0))
+	# Role-locked spawning (Receptionist inside HQ by Dispatch Desk; Rescuers/Solo outside by Tool Room/Helipad)
+	_spawn_player_for_role()
 
 
 func _spawn_landmark_name_tags() -> void:
@@ -217,7 +224,9 @@ func _spawn_hq_ai_crew() -> void:
 			]),
 		},
 	]
-	for spec in specs:
+	var max_crew: int = 2 if OS.has_feature("web") else specs.size()
+	for i in range(mini(specs.size(), max_crew)):
+		var spec: Dictionary = specs[i]
 		var npc := RescueAINpc.new()
 		npc.role_name = spec["role"]
 		npc.model_path = spec["model"]
@@ -251,13 +260,17 @@ func _setup_pause_menu() -> void:
 	_pause_menu.name = "PauseMenu"
 	add_child(_pause_menu)
 	_pause_menu.configure(day_night, func():
-		_teleport_to("HQ Rescue Base", Vector3(15.0, 31.5, -24.0))
+		_spawn_player_for_role()
 	, true)
 	_pause_menu.pause_state_changed.connect(func(is_p: bool):
 		if _hud_root:
 			_hud_root.visible = (not _hud_hidden) and (not is_p)
 		if _cursor_hint_panel:
 			_cursor_hint_panel.visible = false
+		if _player and _player.has_method("set_input_blocked"):
+			_player.call("set_input_blocked", is_p)
+		if _controller_state == ControllerState.ON_FOOT and item_controller and item_controller.has_method("set_hidden_for_vehicle"):
+			item_controller.call("set_hidden_for_vehicle", is_p)
 	)
 
 
@@ -419,7 +432,7 @@ func _build_hud() -> void:
 	avbox.add_child(_role_label)
 
 	_weapon_badge_lbl = Label.new()
-	_weapon_badge_lbl.text = "Standard Gear  ·  [1-4] Role  [E] Vehicle  [M] Menu"
+	_weapon_badge_lbl.text = "Role: Rescuer  ·  [1-9] Tools  ·  [C/V] Cam  ·  [M] Map"
 	_weapon_badge_lbl.add_theme_font_size_override("font_size", 10)
 	_weapon_badge_lbl.add_theme_color_override("font_color", RescueUITheme.TEXT_MUTED)
 	avbox.add_child(_weapon_badge_lbl)
@@ -642,6 +655,11 @@ func _on_veh_active_changed(active: bool, ent: VehicleEntity) -> void:
 			_veh_panel.visible = false
 	if item_controller and item_controller.has_method("set_hidden_for_vehicle"):
 		item_controller.call("set_hidden_for_vehicle", active)
+	if GameState.multiplayer_active and is_instance_valid(_player):
+		_sync_local_player_vehicle_meta()
+		var nm: Node = get_node_or_null("/root/NetworkManager")
+		if nm and nm.has_method("send_player_state") and _player.has_method("get_anim_network_state"):
+			nm.call("send_player_state", _player.call("get_anim_network_state"), true)
 
 
 func _process(_delta: float) -> void:
@@ -656,6 +674,14 @@ func _process(_delta: float) -> void:
 	if atmosphere_fx and atmosphere_fx.has_method("set_altitude"):
 		atmosphere_fx.call("set_altitude", alt_y)
 
+	if GameState.multiplayer_active and is_instance_valid(_player):
+		_sync_local_player_vehicle_meta()
+		var nm: Node = get_node_or_null("/root/NetworkManager")
+		if nm and nm.has_method("send_player_state") and _player.has_method("get_anim_network_state"):
+			nm.call("send_player_state", _player.call("get_anim_network_state"), false)
+		if hud_minimap and hud_minimap.has_method("set_remote_players"):
+			hud_minimap.call("set_remote_players", _remote_players)
+
 
 func _on_item_used(item_id: String, action: String, hit_pos: Vector3, _hit_collider: Node) -> void:
 	if mission_manager and mission_manager.has_method("apply_tool_hit"):
@@ -665,7 +691,7 @@ func _on_item_used(item_id: String, action: String, hit_pos: Vector3, _hit_colli
 func _on_mission_stage_changed(stage: int, _prog: float) -> void:
 	if stage == 5: # EXTRACTING — attach victim to heli rope if nearby
 		var heli := get_node_or_null("RescueHeli") as Node3D
-		if heli and heli.has_method("attach_victim"):
+		if heli and heli.has_method("attach_victim") and not bool(heli.get("victim_attached")):
 			var vname := "Stranded Victim"
 			if mission_manager and "active_mission" in mission_manager:
 				vname = String(mission_manager.active_mission.get("fallback_caller", vname))
@@ -674,7 +700,7 @@ func _on_mission_stage_changed(stage: int, _prog: float) -> void:
 
 func _on_mission_completed(_m: Dictionary, _reward: int) -> void:
 	var heli := get_node_or_null("RescueHeli") as Node3D
-	if heli and heli.has_method("detach_victim"):
+	if heli and heli.has_method("detach_victim") and bool(heli.get("victim_attached")):
 		heli.call("detach_victim")
 
 
@@ -723,23 +749,19 @@ func _set_mouse_captured(captured: bool) -> void:
 
 
 func _update_hud() -> void:
-	var role_name: String = GameState.selected_role
+	var role_name: String = "Receptionist" if GameState.player_role == "receptionist" else "Rescuer"
+	if not GameState.multiplayer_active and GameState.selected_role in ROLE_COLORS and GameState.selected_role != "None":
+		role_name = GameState.selected_role
 	var col: Color = ROLE_COLORS.get(role_name, RescueUITheme.ACCENT_RESCUE)
 	if _role_accent_bar:
 		_role_accent_bar.color = col
 	if _role_label:
-		_role_label.text = "Responder: %s" % role_name
+		if GameState.multiplayer_active:
+			_role_label.text = "%s [%s]" % [GameState.display_name, role_name]
+		else:
+			_role_label.text = "Responder: %s" % role_name
 	if _weapon_badge_lbl:
-		var w := "ALL WEAPONS UNLOCKED" if GameState.can_handle_all_weaponry else "Standard Gear"
-		_weapon_badge_lbl.text = "%s  ·  [1] SWAT  [2] Businessman  [C/V] Cam  [M] Menu" % w
-
-
-func set_character_role(role_name: String, all_weapons: bool, model_path: String) -> void:
-	GameState.set_character(role_name, all_weapons, model_path)
-	if _player and _player.has_method("set_character_model"):
-		_player.set_character_model(model_path)
-	_apply_player_shading()
-	_update_hud()
+		_weapon_badge_lbl.text = "Role: %s  ·  [1-9] Tools  ·  [C/V] Cam  ·  [M] Map" % role_name
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -762,12 +784,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if event.keycode == KEY_N and day_night:
 			day_night.cycle_phase()
-			return
-		if event.keycode == KEY_F7:
-			set_character_role("SWAT", true, CHARACTER_MODELS["swat"])
-			return
-		if event.keycode == KEY_F8:
-			set_character_role("Businessman", false, CHARACTER_MODELS["businessman"])
 			return
 		if _controller_state == ControllerState.ON_FOOT:
 			if event.keycode == KEY_F and mission_manager and mission_manager.has_method("is_near_dispatch_desk"):
@@ -806,3 +822,248 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif TELEPORTS.has(event.keycode):
 				var tp: Array = TELEPORTS[event.keycode]
 				_teleport_to(tp[0], tp[1])
+
+
+# ------------------------------------------------------------------
+# Role-Locked Spawning, Multiplayer Wiring & WebGL FPS Caps
+# ------------------------------------------------------------------
+
+func _get_role_spawn_transform(role: String, slot_idx: int) -> Dictionary:
+	if GameState.multiplayer_active and role.to_lower() == "receptionist":
+		var desk_pos: Vector3 = mission_manager.dispatch_desk_pos if mission_manager else Vector3(10.0, 29.0, -44.0)
+		return {
+			"pos": desk_pos + Vector3(0.0, 0.35, 1.5),
+			"yaw": 0.0, # Faces -Z directly toward HQDispatchDesk
+			"label": "HQ DISPATCH DESK",
+		}
+	var clamped_slot: int = clampi(slot_idx, 1, 3)
+	var slot_x_offset: float = float(clamped_slot - 2) * 1.8 # -1.8, 0.0, +1.8
+	return {
+		"pos": Vector3(14.5 + slot_x_offset, 30.0, -34.5),
+		"yaw": 0.0,
+		"label": "HQ RESCUE BASE",
+	}
+
+
+func _spawn_player_for_role() -> void:
+	if not is_instance_valid(_player):
+		return
+	var my_info: Dictionary = GameState.lobby_players.get(GameState.player_id, {}) as Dictionary
+	var slot_idx: int = int(my_info.get("slot", 2))
+	var sp: Dictionary = _get_role_spawn_transform(GameState.player_role, slot_idx)
+	_player.velocity = Vector3.ZERO
+	_player.global_position = sp["pos"] as Vector3
+	_player.rotation = Vector3(0.0, float(sp["yaw"]), 0.0)
+	if _zone_label:
+		_zone_label.text = "%s  ·  [F1]HQ [F2]Town [F3]Pass [F4]Falls [F5]Plant [F6]Bridge" % String(sp["label"])
+	print("Player spawned (%s): %s" % [GameState.player_role, str(_player.global_position)])
+
+
+func _sync_local_player_vehicle_meta() -> void:
+	if not is_instance_valid(_player) or not _player.has_method("set_network_vehicle_state"):
+		return
+	if _controller_state == ControllerState.IN_HELI:
+		var heli: Node = get_node_or_null("RescueHeli")
+		var s_idx: int = int(heli.get("current_seat")) if heli else 0
+		var rap: bool = bool(heli.get("rope_deployed")) if heli else false
+		var rlen: float = float(heli.get("rope_length")) if heli else 0.0
+		_player.call("set_network_vehicle_state", "RescueHeli", s_idx, rap, rlen)
+	elif _controller_state == ControllerState.IN_CAR:
+		_player.call("set_network_vehicle_state", "RescueCar", 0, false, 0.0)
+	else:
+		_player.call("set_network_vehicle_state", "", 0, false, 0.0)
+
+
+func _setup_multiplayer_integration() -> void:
+	var heli_n: Node = get_node_or_null("RescueHeli")
+	if heli_n and heli_n.has_method("set_local_player_id"):
+		heli_n.call("set_local_player_id", GameState.player_id)
+	var car_n: Node = get_node_or_null("RescueCar")
+	if car_n:
+		var car_ent: Node = car_n.get_node_or_null("VehicleEntity")
+		if car_ent and car_ent.has_method("set_local_player_id"):
+			car_ent.call("set_local_player_id", GameState.player_id)
+
+	var nm: Node = get_node_or_null("/root/NetworkManager")
+	if nm:
+		if not nm.is_connected("remote_player_updated", _on_remote_player_updated):
+			nm.connect("remote_player_updated", _on_remote_player_updated)
+		if not nm.is_connected("remote_player_left", _on_remote_player_left):
+			nm.connect("remote_player_left", _on_remote_player_left)
+		if not nm.is_connected("dispatch_synced", _on_dispatch_synced):
+			nm.connect("dispatch_synced", _on_dispatch_synced)
+		if not nm.is_connected("heli_synced", _on_heli_synced):
+			nm.connect("heli_synced", _on_heli_synced)
+		if not nm.is_connected("mission_synced", _on_mission_synced):
+			nm.connect("mission_synced", _on_mission_synced)
+		if not nm.is_connected("mission_completed_synced", _on_mission_completed_synced):
+			nm.connect("mission_completed_synced", _on_mission_completed_synced)
+		if not nm.is_connected("connection_failed", _on_network_connection_failed):
+			nm.connect("connection_failed", _on_network_connection_failed)
+
+	if GameState.multiplayer_active:
+		for pid_v in GameState.lobby_players.keys():
+			var pid: String = String(pid_v)
+			if pid == "" or pid == GameState.player_id:
+				continue
+			var p_info: Dictionary = GameState.lobby_players[pid_v] as Dictionary
+			_ensure_remote_player(pid, p_info)
+		if hud_minimap and hud_minimap.has_method("set_remote_players"):
+			hud_minimap.call("set_remote_players", _remote_players)
+
+
+func _ensure_remote_player(pid: String, info: Dictionary = {}) -> Node3D:
+	if _remote_players.has(pid) and is_instance_valid(_remote_players[pid]):
+		return _remote_players[pid] as Node3D
+	var p_info: Dictionary = info
+	if p_info.is_empty() and GameState.lobby_players.has(pid):
+		p_info = GameState.lobby_players[pid] as Dictionary
+	var p_name: String = String(p_info.get("name", "Responder"))
+	var p_role: String = String(p_info.get("role", "rescuer"))
+	var p_slot: int = int(p_info.get("slot", 1))
+	var rp := RemotePlayerScript.new() as Node3D
+	add_child(rp)
+	rp.call("setup", pid, p_name, p_role)
+	var sp: Dictionary = _get_role_spawn_transform(p_role, p_slot)
+	rp.global_position = sp["pos"] as Vector3
+	rp.rotation = Vector3(0.0, float(sp["yaw"]), 0.0)
+	_remote_players[pid] = rp
+	return rp
+
+
+func _on_remote_player_updated(pid: String, state: Dictionary) -> void:
+	if pid == "" or pid == GameState.player_id:
+		return
+	var rp: Node3D = _ensure_remote_player(pid)
+	if is_instance_valid(rp) and rp.has_method("apply_network_state"):
+		rp.call("apply_network_state", state)
+	var car_n: Node = get_node_or_null("RescueCar")
+	if car_n:
+		var car_ent: Node = car_n.get_node_or_null("VehicleEntity")
+		if car_ent:
+			if String(state.get("in_vehicle", "")) == "RescueCar":
+				if car_ent.has_method("set_remote_driver"):
+					car_ent.call("set_remote_driver", pid)
+			elif String(car_ent.get("driver_player_id")) == pid:
+				if car_ent.has_method("release_player_seat"):
+					car_ent.call("release_player_seat", pid)
+	if hud_minimap and hud_minimap.has_method("set_remote_players"):
+		hud_minimap.call("set_remote_players", _remote_players)
+
+
+func _on_remote_player_left(pid: String) -> void:
+	if _remote_players.has(pid):
+		var rp: Node = _remote_players[pid] as Node
+		_remote_players.erase(pid)
+		if is_instance_valid(rp):
+			rp.queue_free()
+	var heli_n: Node = get_node_or_null("RescueHeli")
+	if heli_n and heli_n.has_method("release_player_seat"):
+		heli_n.call("release_player_seat", pid)
+	var car_n: Node = get_node_or_null("RescueCar")
+	if car_n:
+		var car_ent: Node = car_n.get_node_or_null("VehicleEntity")
+		if car_ent and car_ent.has_method("release_player_seat"):
+			car_ent.call("release_player_seat", pid)
+	if hud_minimap and hud_minimap.has_method("set_remote_players"):
+		hud_minimap.call("set_remote_players", _remote_players)
+
+
+func _on_dispatch_synced(event_data: Dictionary) -> void:
+	if mission_manager and mission_manager.has_method("apply_remote_dispatch_event"):
+		mission_manager.call("apply_remote_dispatch_event", event_data)
+
+
+func _on_heli_synced(heli_state: Dictionary) -> void:
+	var heli_n: Node = get_node_or_null("RescueHeli")
+	if heli_n and heli_n.has_method("apply_remote_heli_state"):
+		heli_n.call("apply_remote_heli_state", heli_state)
+
+
+func _on_mission_synced(mission_state: Dictionary) -> void:
+	if mission_manager and mission_manager.has_method("apply_remote_mission_state"):
+		mission_manager.call("apply_remote_mission_state", mission_state)
+
+
+func _on_mission_completed_synced(completion_data: Dictionary) -> void:
+	if mission_manager and mission_manager.has_method("apply_remote_mission_complete"):
+		mission_manager.call("apply_remote_mission_complete", completion_data)
+
+
+func _on_network_connection_failed(_reason: String) -> void:
+	var pids: Array = _remote_players.keys()
+	for pid_v in pids:
+		_on_remote_player_left(String(pid_v))
+	_remote_players.clear()
+	if hud_minimap and hud_minimap.has_method("set_remote_players"):
+		hud_minimap.call("set_remote_players", {})
+	if _player and _player.has_method("refresh_name_tag"):
+		_player.call("refresh_name_tag")
+	_update_hud()
+	if mission_manager and mission_manager.has_method("_show_alert"):
+		mission_manager.call("_show_alert", "DISCONNECTED — SWITCHED TO SOLO MODE", Color(1.0, 0.48, 0.24), 6.5)
+
+
+func _halve_particle_amount_once(p: GPUParticles3D) -> void:
+	if p == null:
+		return
+	if p.has_meta("_web_halved"):
+		return
+	p.set_meta("_web_halved", true)
+	p.amount = maxi(1, int(round(float(p.amount) * 0.5)))
+
+
+func apply_webgl_runtime_optimizations(force_web: bool = false) -> void:
+	if not (OS.has_feature("web") or force_web):
+		return
+	_webgl_opts_applied = true
+	var vp: Viewport = get_viewport()
+	if vp:
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+		vp.scaling_3d_scale = 0.75
+	RenderingServer.directional_shadow_atlas_set_size(1024, true)
+
+	var sun := get_node_or_null("SunLight") as DirectionalLight3D
+	if sun:
+		sun.directional_shadow_max_distance = 80.0
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+
+	var env_node := get_node_or_null("WorldEnvironment") as WorldEnvironment
+	if env_node and env_node.environment:
+		env_node.environment.glow_enabled = false
+
+	if _player:
+		_halve_particle_amount_once(_player.get_node_or_null("FallingSnow") as GPUParticles3D)
+	var heli_n := get_node_or_null("RescueHeli")
+	if heli_n:
+		_halve_particle_amount_once(heli_n.get_node_or_null("RotorWash") as GPUParticles3D)
+	var car_n := get_node_or_null("RescueCar")
+	if car_n:
+		_halve_particle_amount_once(car_n.get_node_or_null("SprayRL") as GPUParticles3D)
+		_halve_particle_amount_once(car_n.get_node_or_null("SprayRR") as GPUParticles3D)
+		_halve_particle_amount_once(car_n.get_node_or_null("ExhaustSmoke") as GPUParticles3D)
+
+	if atmosphere_fx and atmosphere_fx.has_method("apply_web_perf_mode"):
+		atmosphere_fx.call("apply_web_perf_mode", true)
+	if mission_manager and mission_manager.has_method("apply_web_perf_mode"):
+		mission_manager.call("apply_web_perf_mode", true)
+
+	var pop := get_node_or_null("WorldPopulation")
+	if pop and pop.has_method("apply_web_perf_mode"):
+		pop.call("apply_web_perf_mode", true, get_node_or_null("World"))
+
+	var hq_life: Node = find_child("HQOfficeLife", true, false)
+	if hq_life and hq_life.has_method("apply_web_perf_mode"):
+		hq_life.call("apply_web_perf_mode", true)
+
+	while _ai_crew.size() > 2:
+		var npc: RescueAINpc = _ai_crew.pop_back()
+		if is_instance_valid(npc):
+			if day_night and day_night.get("_night_lights") is Array:
+				var lights_arr: Array = day_night.get("_night_lights") as Array
+				for li in range(lights_arr.size() - 1, -1, -1):
+					var entry: Dictionary = lights_arr[li] as Dictionary
+					var l_node: Variant = entry.get("light")
+					if l_node is Node and is_instance_valid(l_node as Node) and npc.is_ancestor_of(l_node as Node):
+						lights_arr.remove_at(li)
+			npc.queue_free()

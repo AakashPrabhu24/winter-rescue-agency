@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 const PlayerAnimatorScript := preload("res://scripts/player_animator.gd")
+const WorldNameTagScript := preload("res://scripts/world_name_tag.gd")
 
 @export var walk_speed: float = 5.0
 @export var sprint_speed: float = 9.0
@@ -60,6 +61,15 @@ var _animator: Node
 var _swat_head_mesh: MeshInstance3D
 var _stand_check_shape: CapsuleShape3D
 var _stand_check_query: PhysicsShapeQueryParameters3D
+var _name_tag: Node3D = null
+var _input_blocked: bool = false
+
+# Multiplayer network sync state
+var anim_state: String = "idle"
+var in_vehicle: String = ""
+var seat_idx: int = 0
+var rappelling: bool = false
+var rope_length: float = 0.0
 
 
 func _ready() -> void:
@@ -92,21 +102,32 @@ func _ready() -> void:
 	_stand_check_query.shape = _stand_check_shape
 	_stand_check_query.collision_mask = collision_mask
 
+	_apply_locked_character_model()
 	_configure_character_meshes(character_model)
 	_animator = PlayerAnimatorScript.new()
 	_animator.name = "PlayerAnimator"
 	add_child(_animator)
 	_animator.setup(self, character_model)
 
+	_setup_name_tag()
+
 	# Apply initial perspective (first person by default)
 	_apply_perspective()
 	_build_sprint_hud()
 
 
-func set_character_model(model_path: String) -> void:
-	if not ResourceLoader.exists(model_path):
+func _apply_locked_character_model() -> void:
+	if not has_node("/root/GameState"):
 		return
-	var packed := load(model_path) as PackedScene
+	var gs: Node = get_node("/root/GameState")
+	if not gs.has_method("get_locked_model_path"):
+		return
+	var locked_path: String = String(gs.call("get_locked_model_path"))
+	if locked_path == "" or not ResourceLoader.exists(locked_path):
+		return
+	if is_instance_valid(character_model) and String(character_model.scene_file_path) == locked_path:
+		return
+	var packed := load(locked_path) as PackedScene
 	if not packed:
 		return
 	if is_instance_valid(character_model):
@@ -117,9 +138,31 @@ func set_character_model(model_path: String) -> void:
 	new_model.transform = Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)
 	visual_pivot.add_child(new_model)
 	character_model = new_model
-	_configure_character_meshes(character_model)
-	_animator.setup(self, character_model)
-	_apply_perspective()
+
+
+func _setup_name_tag() -> void:
+	if is_instance_valid(_name_tag):
+		_name_tag.queue_free()
+	_name_tag = WorldNameTagScript.new() as Node3D
+	_name_tag.name = "WorldNameTag"
+	_name_tag.position = Vector3(0.0, 2.25, 0.0)
+	add_child(_name_tag)
+	refresh_name_tag()
+
+
+func refresh_name_tag() -> void:
+	if not is_instance_valid(_name_tag):
+		return
+	var gs: Node = get_node_or_null("/root/GameState") if is_inside_tree() else null
+	if gs != null and bool(gs.get("multiplayer_active")):
+		var p_name: String = String(gs.get("display_name"))
+		var p_role: String = String(gs.get("player_role"))
+		if _name_tag.has_method("configure_multiplayer_player"):
+			_name_tag.call("configure_multiplayer_player", p_name, p_role)
+	else:
+		_name_tag.set("is_player_tag", false)
+		_name_tag.visible = false
+		_name_tag.set_process(false)
 
 
 func _configure_character_meshes(node: Node) -> void:
@@ -194,7 +237,7 @@ func _is_mouse_captured() -> bool:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if get_tree().paused:
+	if get_tree().paused or _input_blocked:
 		return
 	if event is InputEventMouseMotion and _is_mouse_captured():
 		var sens := mouse_sensitivity
@@ -234,14 +277,14 @@ func _physics_process(delta: float) -> void:
 		var grav := _gravity * (fall_gravity_multiplier if velocity.y < 0.0 else 1.0)
 		velocity.y -= grav * delta
 
-	var jump_down := Input.is_key_pressed(KEY_SPACE)
+	var jump_down := false if _input_blocked else Input.is_key_pressed(KEY_SPACE)
 	if jump_down and not _was_jump_down:
 		_jump_buffer_timer = jump_buffer_time
 	else:
 		_jump_buffer_timer = maxf(0.0, _jump_buffer_timer - delta)
 	_was_jump_down = jump_down
 
-	var wants_crouch := Input.is_key_pressed(KEY_CTRL)
+	var wants_crouch := false if _input_blocked else Input.is_key_pressed(KEY_CTRL)
 	if wants_crouch:
 		_is_crouching = true
 	elif _is_crouching and _can_stand_up():
@@ -254,17 +297,18 @@ func _physics_process(delta: float) -> void:
 		_landing_dip = 0.0
 
 	var input_dir := Vector2.ZERO
-	if Input.is_key_pressed(KEY_W):
-		input_dir.y -= 1.0
-	if Input.is_key_pressed(KEY_S):
-		input_dir.y += 1.0
-	if Input.is_key_pressed(KEY_A):
-		input_dir.x -= 1.0
-	if Input.is_key_pressed(KEY_D):
-		input_dir.x += 1.0
+	if not _input_blocked:
+		if Input.is_key_pressed(KEY_W):
+			input_dir.y -= 1.0
+		if Input.is_key_pressed(KEY_S):
+			input_dir.y += 1.0
+		if Input.is_key_pressed(KEY_A):
+			input_dir.x -= 1.0
+		if Input.is_key_pressed(KEY_D):
+			input_dir.x += 1.0
 	input_dir = input_dir.normalized()
 
-	var wants_sprint := Input.is_key_pressed(KEY_SHIFT) and input_dir.length() > 0.1 and not _is_crouching
+	var wants_sprint := (not _input_blocked) and Input.is_key_pressed(KEY_SHIFT) and input_dir.length() > 0.1 and not _is_crouching
 	if _sprint_exhausted and _stamina >= 15.0:
 		_sprint_exhausted = false
 	_is_sprinting = wants_sprint and not _sprint_exhausted and _stamina > 0.0
@@ -361,6 +405,7 @@ func _physics_process(delta: float) -> void:
 	visual_pivot.scale = Vector3.ONE
 
 	_update_anim_state_name(floor_after_move, horiz_speed)
+	anim_state = _anim_state_name
 	if _animator:
 		_animator.update_locomotion(
 			delta,
@@ -459,3 +504,47 @@ func get_animation_blend_position() -> Vector2:
 
 func get_animator() -> Node:
 	return _animator
+
+
+func set_input_blocked(blocked: bool) -> void:
+	_input_blocked = blocked
+	if blocked:
+		_mouse_captured = false
+
+
+func is_input_blocked() -> bool:
+	return _input_blocked
+
+
+func get_equipped_item_id() -> String:
+	var ic: Node = get_node_or_null("ItemController")
+	if ic == null and get_parent() != null:
+		ic = get_parent().get_node_or_null("ItemController")
+	if ic:
+		if ic.has_method("get_active_item_id"):
+			return String(ic.call("get_active_item_id"))
+		if ic.has_method("get_equipped_item_id"):
+			return String(ic.call("get_equipped_item_id"))
+	return ""
+
+
+func set_network_vehicle_state(veh_name: String, p_seat: int = 0, p_rappelling: bool = false, p_rope_len: float = 0.0) -> void:
+	in_vehicle = veh_name
+	seat_idx = p_seat
+	rappelling = p_rappelling
+	rope_length = p_rope_len
+
+
+func get_anim_network_state() -> Dictionary:
+	return {
+		"pos": global_position,
+		"yaw": rotation.y,
+		"pitch": camera_pivot.rotation.x if camera_pivot else 0.0,
+		"anim_state": _anim_state_name,
+		"blend": get_animation_blend_position(),
+		"equipped_item": get_equipped_item_id(),
+		"in_vehicle": in_vehicle,
+		"seat_idx": seat_idx,
+		"rappelling": rappelling,
+		"rope_length": rope_length,
+	}

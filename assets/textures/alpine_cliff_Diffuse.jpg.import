@@ -3,19 +3,21 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dlsky6ggb4hrm"
-path="res://.godot/imported/alpine_cliff_Diffuse.jpg-67ac5a5c39a6205ed2a1a364f8b5334d.ctex"
+path.s3tc="res://.godot/imported/alpine_cliff_Diffuse.jpg-67ac5a5c39a6205ed2a1a364f8b5334d.s3tc.ctex"
+path.etc2="res://.godot/imported/alpine_cliff_Diffuse.jpg-67ac5a5c39a6205ed2a1a364f8b5334d.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/textures/alpine_cliff_Diffuse.jpg"
-dest_files=["res://.godot/imported/alpine_cliff_Diffuse.jpg-67ac5a5c39a6205ed2a1a364f8b5334d.ctex"]
+dest_files=["res://.godot/imported/alpine_cliff_Diffuse.jpg-67ac5a5c39a6205ed2a1a364f8b5334d.s3tc.ctex", "res://.godot/imported/alpine_cliff_Diffuse.jpg-67ac5a5c39a6205ed2a1a364f8b5334d.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
@@ -39,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=1024
 detect_3d/compress_to=1

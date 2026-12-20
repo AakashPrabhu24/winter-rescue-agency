@@ -26,6 +26,39 @@ var _traffic_cars: Array[AITrafficCar] = []
 var _replaced_vehicles: int = 0
 var _player: Node3D
 var _day_night: DayNightSystem
+@export var web_perf_mode: bool = false
+
+
+func _is_web_perf() -> bool:
+	return OS.has_feature("web") or web_perf_mode
+
+
+func get_npc_count() -> int:
+	return _pedestrians.size()
+
+
+func get_traffic_count() -> int:
+	return _traffic_cars.size()
+
+
+func apply_web_perf_mode(enabled: bool = true, world_root: Node = null) -> void:
+	web_perf_mode = enabled
+	if not enabled:
+		return
+	while _pedestrians.size() > 4:
+		var npc: AmbientNPC = _pedestrians.pop_back()
+		if is_instance_valid(npc):
+			npc.queue_free()
+	while _traffic_cars.size() > 8:
+		var car: AITrafficCar = _traffic_cars.pop_back()
+		if is_instance_valid(car):
+			car.queue_free()
+	for car in _traffic_cars:
+		if is_instance_valid(car):
+			car.pedestrian_refs = _pedestrians
+			car.traffic_refs = _traffic_cars
+	if world_root:
+		_apply_web_optimizations(world_root)
 
 
 func populate(player: Node3D, day_night: DayNightSystem, world_root: Node = null) -> void:
@@ -38,7 +71,7 @@ func populate(player: Node3D, day_night: DayNightSystem, world_root: Node = null
 		_remove_recon_drone(world_root)
 		_replace_all_legacy_world_vehicles(world_root)
 		_build_road_bordering(world_root)
-		if OS.has_feature("web"):
+		if _is_web_perf():
 			_apply_web_optimizations(world_root)
 
 	_build_road_paths()
@@ -48,7 +81,7 @@ func populate(player: Node3D, day_night: DayNightSystem, world_root: Node = null
 	_spawn_dense_ai_traffic()
 
 	print("[WorldPopulation] Replaced %d legacy vehicles | %d ambient NPCs | %d physics AI traffic cars (web=%s)." % [
-		_replaced_vehicles, _pedestrians.size(), _traffic_cars.size(), str(OS.has_feature("web"))
+		_replaced_vehicles, _pedestrians.size(), _traffic_cars.size(), str(_is_web_perf())
 	])
 
 
@@ -283,7 +316,7 @@ func _make_box_mesh(sz: Vector3, mat: Material) -> BoxMesh:
 func _add_fence_mm(parent: Node, nm: String, mesh: Mesh, xforms: Array[Transform3D]) -> void:
 	if xforms.is_empty():
 		return
-	var is_web: bool = OS.has_feature("web")
+	var is_web: bool = _is_web_perf()
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
@@ -308,7 +341,7 @@ func _build_road_bordering(world_root: Node) -> void:
 	root.name = "RoadBordering"
 	add_child(root)
 
-	var is_web: bool = OS.has_feature("web")
+	var is_web: bool = _is_web_perf()
 
 	var curb_mat := StandardMaterial3D.new()
 	curb_mat.albedo_color = Color(0.76, 0.80, 0.85)
@@ -909,7 +942,7 @@ func _spawn_hq_interior_npcs() -> void:
 func _spawn_town_sidewalk_pedestrians() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 202612
-	var npc_cap: int = 15 if OS.has_feature("web") else 999
+	var npc_cap: int = 4 if _is_web_perf() else 999
 
 	for i in range(H_STREETS.size()):
 		var hz: float = H_STREETS[i]
@@ -947,7 +980,7 @@ func _spawn_town_sidewalk_pedestrians() -> void:
 
 
 func _spawn_building_and_diner_npcs() -> void:
-	var npc_cap: int = 15 if OS.has_feature("web") else 999
+	var npc_cap: int = 4 if _is_web_perf() else 999
 	if _pedestrians.size() >= npc_cap:
 		return
 	if not FileAccess.file_exists("res://data/building_replacements.json"):
@@ -1001,10 +1034,10 @@ func _make_walker(start_pos: Vector3, wps: PackedVector3Array, spd: float, model
 
 func _spawn_dense_ai_traffic() -> void:
 	# Desktop: 28 real physics-based VehicleBody3D cars across 6 distinct road loops.
-	# WebGL: capped to 12 cars (2 per loop) for smooth browser FPS.
+	# WebGL: capped to 8 cars ([2, 2, 1, 1, 1, 1]) for smooth browser FPS.
 	var loops := _get_traffic_loops()
-	var is_web: bool = OS.has_feature("web")
-	var counts: Array = [2, 2, 2, 2, 2, 2] if is_web else [6, 6, 4, 4, 4, 4]
+	var is_web: bool = _is_web_perf()
+	var counts: Array = [2, 2, 1, 1, 1, 1] if is_web else [6, 6, 4, 4, 4, 4]
 	var variants := CarPackFactory.VARIANT_KEYS
 	var global_idx := 0
 

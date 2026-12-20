@@ -44,6 +44,17 @@ var _view_span_m: float = COMPACT_VIEW_M
 var _view_center_xz: Vector2 = Vector2.ZERO
 var _pulse_time: float = 0.0
 var _tex_size: Vector2 = Vector2(1024.0, 1024.0)
+var _remote_players: Dictionary = {}
+
+
+func set_remote_players(peers: Dictionary) -> void:
+	_remote_players = peers.duplicate()
+	if _blip_layer != null:
+		_blip_layer.queue_redraw()
+
+
+func get_remote_player_count() -> int:
+	return _remote_players.size()
 
 
 func setup(player: Node3D, car: Node3D, heli: Node3D, mission_mgr: Node) -> void:
@@ -267,6 +278,9 @@ func _draw_blips() -> void:
 		var vpos: Vector3 = obj_info["pos"] as Vector3
 		_draw_objective_pin(_world_to_map(vpos))
 
+	# Remote multiplayer teammates
+	_draw_remote_player_markers()
+
 	# Player directional heading arrow
 	var pt: Vector2 = _world_to_map(focus.global_position)
 	var p_yaw: float = focus.global_rotation.y
@@ -332,3 +346,76 @@ func _draw_objective_pin(pt: Vector2) -> void:
 	_blip_layer.draw_circle(pt, 6.8, Color(0.04, 0.02, 0.02, 0.92))
 	_blip_layer.draw_circle(pt, 5.0, Color(1.0, 0.30, 0.16, 1.0))
 	_blip_layer.draw_circle(pt, 2.0, Color(1.0, 0.92, 0.82, 0.95))
+
+
+func _draw_remote_player_markers() -> void:
+	if _remote_players.is_empty():
+		return
+	var font: Font = ThemeDB.fallback_font
+	for pid in _remote_players.keys():
+		var entry: Variant = _remote_players[pid]
+		var wp: Vector3 = Vector3.ZERO
+		var role_s: String = "rescuer"
+		var name_s: String = ""
+		var valid_entry: bool = false
+
+		if entry is Object and is_instance_valid(entry):
+			var obj: Object = entry as Object
+			if obj.has_method("get_world_position"):
+				wp = obj.call("get_world_position") as Vector3
+			elif obj is Node3D:
+				wp = (obj as Node3D).global_position
+			if obj.has_method("get_role"):
+				role_s = String(obj.call("get_role")).to_lower()
+			elif obj.get("_role") != null:
+				role_s = String(obj.get("_role")).to_lower()
+			if obj.get("_player_name") != null:
+				name_s = String(obj.get("_player_name"))
+			valid_entry = true
+		elif entry is Dictionary:
+			var d: Dictionary = entry as Dictionary
+			var raw_pos: Variant = d.get("pos", Vector3.ZERO)
+			if raw_pos is Vector3:
+				wp = raw_pos as Vector3
+				valid_entry = true
+			elif raw_pos is Array and (raw_pos as Array).size() >= 3:
+				var arr: Array = raw_pos as Array
+				wp = Vector3(float(arr[0]), float(arr[1]), float(arr[2]))
+				valid_entry = true
+			role_s = String(d.get("role", "rescuer")).to_lower()
+			name_s = String(d.get("name", ""))
+
+		if not valid_entry:
+			continue
+
+		var pt: Vector2 = _world_to_map(wp)
+		var is_recep: bool = (role_s == "receptionist")
+		var marker_col: Color = Color(0.98, 0.72, 0.24, 1.0) if is_recep else Color(0.32, 0.96, 0.62, 1.0)
+		var border_col: Color = Color(0.03, 0.04, 0.08, 0.94)
+
+		if is_recep:
+			# Distinct Amber diamond/badge for Receptionist
+			var r: float = 5.5
+			var outer := PackedVector2Array([
+				pt + Vector2(0.0, -(r + 1.6)),
+				pt + Vector2(r + 1.6, 0.0),
+				pt + Vector2(0.0, r + 1.6),
+				pt + Vector2(-(r + 1.6), 0.0),
+			])
+			var inner := PackedVector2Array([
+				pt + Vector2(0.0, -r),
+				pt + Vector2(r, 0.0),
+				pt + Vector2(0.0, r),
+				pt + Vector2(-r, 0.0),
+			])
+			_blip_layer.draw_colored_polygon(outer, border_col)
+			_blip_layer.draw_colored_polygon(inner, marker_col)
+		else:
+			# High-contrast Emerald circle + crisp white core for Rescuers
+			_blip_layer.draw_circle(pt, 6.2, border_col)
+			_blip_layer.draw_circle(pt, 4.6, marker_col)
+			_blip_layer.draw_circle(pt, 1.8, Color(0.96, 1.0, 0.98, 0.95))
+
+		if _expanded and font != null and name_s != "":
+			var label_txt: String = name_s.left(10)
+			_blip_layer.draw_string(font, pt + Vector2(8.0, 3.5), label_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, marker_col)

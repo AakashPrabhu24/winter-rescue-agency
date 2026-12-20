@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b5fgbts3aopja"
-path="res://.godot/imported/winter_rescue_world_large_town_street_Diffuse.jpg-73af8e3cb0ccc3b12aacbdf9cde6aa34.ctex"
+path.s3tc="res://.godot/imported/winter_rescue_world_large_town_street_Diffuse.jpg-73af8e3cb0ccc3b12aacbdf9cde6aa34.s3tc.ctex"
+path.etc2="res://.godot/imported/winter_rescue_world_large_town_street_Diffuse.jpg-73af8e3cb0ccc3b12aacbdf9cde6aa34.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "2c0a10f46ec418f43dee2b5d77676128"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/worlds/winter_rescue_world_large_town_street_Diffuse.jpg"
-dest_files=["res://.godot/imported/winter_rescue_world_large_town_street_Diffuse.jpg-73af8e3cb0ccc3b12aacbdf9cde6aa34.ctex"]
+dest_files=["res://.godot/imported/winter_rescue_world_large_town_street_Diffuse.jpg-73af8e3cb0ccc3b12aacbdf9cde6aa34.s3tc.ctex", "res://.godot/imported/winter_rescue_world_large_town_street_Diffuse.jpg-73af8e3cb0ccc3b12aacbdf9cde6aa34.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
@@ -42,5 +44,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=1024
 detect_3d/compress_to=1
