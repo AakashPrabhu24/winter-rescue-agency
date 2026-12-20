@@ -478,6 +478,12 @@ func _physics_process(delta: float) -> void:
 
 	if entity:
 		entity.emit_telemetry(speed_kmh, _rpm_pct, global_position.y)
+		if has_node("/root/AudioManager"):
+			var am := get_node("/root/AudioManager")
+			var speed_norm := clampf(speed_abs / 30.0, 0.0, 1.0)
+			var is_accel := entity.is_active and (Input.get_action_strength("veh_throttle") > 0.1 or (_reversing and Input.get_action_strength("veh_brake") > 0.1))
+			am.update_vehicle_audio(entity.is_active, speed_norm, is_accel, is_braking, delta)
+			am.set_siren(entity.siren_on)
 
 
 func _update_spray(p: GPUParticles3D, w: VehicleWheel3D, speed_abs: float) -> void:
@@ -493,6 +499,8 @@ func _apply_lights(on: bool) -> void:
 
 
 func _apply_siren(on: bool) -> void:
+	if has_node("/root/AudioManager"):
+		get_node("/root/AudioManager").set_siren(on)
 	if not on:
 		if _siren_red: _siren_red.visible = false
 		if _siren_blue: _siren_blue.visible = false

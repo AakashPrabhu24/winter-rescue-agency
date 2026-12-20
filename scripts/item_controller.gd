@@ -312,6 +312,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.keycode == KEY_T:
 			if _near_bed and _car and _car.has_method("toggle_tailgate"):
 				var open: bool = _car.toggle_tailgate()
+				if has_node("/root/AudioManager"):
+					get_node("/root/AudioManager").play_sfx("tailgate_clunk", -3.5, 1.05 if open else 0.90)
 				_show_toast("Tailgate Opened" if open else "Tailgate Closed")
 				get_viewport().set_input_as_handled()
 	elif event is InputEventKey and not event.pressed and event.keycode == KEY_Q and _charging_throw:
@@ -334,6 +336,8 @@ func _pickup_world_item(item: Node) -> void:
 		var atype := String(spec.get("ammo", "pistol"))
 		var grant := int(spec.get("grant", 12))
 		reserve_ammo[atype] = int(reserve_ammo.get(atype, 0)) + grant
+		if has_node("/root/AudioManager"):
+			get_node("/root/AudioManager").play_sfx("item_pickup", -5.5, 1.12)
 		_show_toast("+%d %s Ammo" % [grant, atype.to_upper()])
 		item.queue_free()
 		_refresh_hotbar_ui()
@@ -351,6 +355,8 @@ func _pickup_world_item(item: Node) -> void:
 	hotbar[target_slot] = id
 	item.queue_free()
 	_equip_slot(target_slot)
+	if has_node("/root/AudioManager"):
+		get_node("/root/AudioManager").play_sfx("item_pickup", -5.0, randf_range(0.96, 1.06))
 	_show_toast("Picked up %s" % String(spec.get("name", id)))
 
 
@@ -407,14 +413,20 @@ func _trigger_primary_use() -> void:
 		_drop_active_item(true, 15.0)
 	elif cat == ItemCatalogScript.Category.SHIELD:
 		_swing_t = 1.0
+		if has_node("/root/AudioManager"):
+			get_node("/root/AudioManager").play_sfx("melee_swing", -5.0, 0.78)
 		_show_toast("Shield Bash!")
 	else:
 		_swing_t = 1.0
 		if String(spec.get("action", "")) == "repair" and _car and _player.global_position.distance_to(_car.global_position) < 6.0:
 			var hp: float = _car.repair(18.0)
+			if has_node("/root/AudioManager"):
+				get_node("/root/AudioManager").play_sfx("repair_wrench", -4.0, randf_range(0.94, 1.06))
 			_spawn_impact_sparks(_car.global_position + Vector3(0.0, 1.1, 0.0), Color(1.0, 0.82, 0.32))
 			_show_toast("Repaired Kia Pickup (%.0f%%)" % hp)
 		else:
+			if has_node("/root/AudioManager"):
+				get_node("/root/AudioManager").play_sfx("melee_swing", -6.0, randf_range(0.90, 1.12))
 			_melee_raycast(spec)
 
 
@@ -425,6 +437,14 @@ func _fire_weapon(id: String, spec: Dictionary) -> void:
 		return
 	mag_ammo[id] = ammo_left - 1
 	_recoil_t = 1.0
+	if has_node("/root/AudioManager"):
+		var atype := String(spec.get("ammo", "pistol"))
+		var shot_sfx := "gunshot_pistol"
+		if atype == "shotgun":
+			shot_sfx = "gunshot_shotgun"
+		elif atype == "sniper":
+			shot_sfx = "gunshot_rifle"
+		get_node("/root/AudioManager").play_sfx(shot_sfx, -2.5, randf_range(0.95, 1.06))
 	_muzzle_light.visible = true
 	get_tree().create_timer(0.055).timeout.connect(func():
 		if is_instance_valid(_muzzle_light):
@@ -509,6 +529,8 @@ func _trigger_reload_or_rev() -> void:
 		return
 	_is_reloading = true
 	_reload_timer = 1.05
+	if has_node("/root/AudioManager"):
+		get_node("/root/AudioManager").play_sfx("reload_click", -4.5, randf_range(0.96, 1.05))
 	_show_toast("Reloading...")
 
 

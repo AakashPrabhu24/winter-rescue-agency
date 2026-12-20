@@ -123,6 +123,22 @@ static func make_textured_primary_style(tint := Color.WHITE, pad_x := 18, pad_y 
 	return st
 
 
+static func _wire_button_audio(btn: Button) -> void:
+	if btn.has_meta("_audio_wired"):
+		return
+	btn.set_meta("_audio_wired", true)
+	btn.mouse_entered.connect(func():
+		var am := btn.get_node_or_null("/root/AudioManager")
+		if am and am.has_method("play_ui_hover"):
+			am.play_ui_hover()
+	)
+	btn.pressed.connect(func():
+		var am := btn.get_node_or_null("/root/AudioManager")
+		if am and am.has_method("play_ui_click"):
+			am.play_ui_click()
+	)
+
+
 static func style_button(btn: Button, primary := false, accent := ACCENT_PRIMARY, font_size := 15) -> void:
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -151,6 +167,7 @@ static func style_button(btn: Button, primary := false, accent := ACCENT_PRIMARY
 		var tw := btn.create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		tw.tween_property(btn, "modulate", Color.WHITE, 0.12)
 	)
+	_wire_button_audio(btn)
 
 
 static func style_pill_button(btn: Button, active := false, accent := ACCENT_PRIMARY) -> void:
@@ -173,6 +190,7 @@ static func style_pill_button(btn: Button, active := false, accent := ACCENT_PRI
 		btn.add_theme_stylebox_override("normal", n)
 		btn.add_theme_stylebox_override("hover", h)
 		btn.add_theme_stylebox_override("pressed", h)
+	_wire_button_audio(btn)
 
 
 static func style_input(ctrl: Control) -> void:
@@ -270,6 +288,7 @@ static func style_rounded_button(btn: Button, primary := false, accent := ACCENT
 		btn.add_theme_stylebox_override("normal", make_rounded_box(Color(1.0, 1.0, 1.0, 0.08), Color(1.0, 1.0, 1.0, 0.20), 999, 14, 7, 1))
 		btn.add_theme_stylebox_override("hover", make_rounded_box(Color(1.0, 1.0, 1.0, 0.16), accent, 999, 14, 7, 1))
 		btn.add_theme_stylebox_override("pressed", make_rounded_box(Color(0.0, 0.0, 0.0, 0.22), accent, 999, 14, 7, 1))
+	_wire_button_audio(btn)
 
 
 class MenuGlyph extends Control:

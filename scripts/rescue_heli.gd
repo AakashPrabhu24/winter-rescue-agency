@@ -251,3 +251,5 @@ func _physics_process(delta: float) -> void:
 		var forward_spd := -linear_velocity.dot(global_transform.basis.z)
 		entity.update_chase_camera(delta, forward_spd)
 		entity.emit_telemetry(linear_velocity.length() * 3.6, engine_rpm * 100.0, altitude_m)
+		if has_node("/root/AudioManager"):
+			get_node("/root/AudioManager").update_heli_audio(entity.is_active, engine_rpm, delta)

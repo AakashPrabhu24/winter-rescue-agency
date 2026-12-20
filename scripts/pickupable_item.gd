@@ -143,6 +143,8 @@ func _detonate_fire_zone(hit_pos: Vector3) -> void:
 	var root := get_tree().current_scene
 	if root == null:
 		return
+	if has_node("/root/AudioManager"):
+		get_node("/root/AudioManager").play_sfx("explosion_fire", -1.5, randf_range(0.92, 1.06))
 	var zone := Node3D.new()
 	zone.name = "FireMeltZone"
 	zone.position = hit_pos + Vector3(0.0, 0.15, 0.0)

@@ -68,6 +68,8 @@ func open() -> void:
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_show_subscreen(SubScreen.MAIN)
+	if has_node("/root/AudioManager"):
+		get_node("/root/AudioManager").set_music_ducked(true)
 	pause_state_changed.emit(true)
 
 
@@ -84,6 +86,8 @@ func close(lock_cursor := true) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if has_node("/root/AudioManager"):
+		get_node("/root/AudioManager").set_music_ducked(false)
 	pause_state_changed.emit(false)
 
 
@@ -307,9 +311,44 @@ func _build_settings_pause() -> Control:
 	_vol_slider.max_value = 100.0
 	_vol_slider.value = clampf(db_to_linear(AudioServer.get_bus_volume_db(0)) * 100.0, 0.0, 100.0)
 	_vol_slider.value_changed.connect(func(v: float):
-		AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.001, v / 100.0)))
+		if has_node("/root/AudioManager"):
+			get_node("/root/AudioManager").set_master_volume(v / 100.0)
+		else:
+			AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.001, v / 100.0)))
 	)
 	vb.add_child(_vol_slider)
+
+	# Music Volume
+	var mvl := Label.new()
+	mvl.text = "MUSIC VOLUME"
+	mvl.add_theme_font_size_override("font_size", 11)
+	mvl.add_theme_color_override("font_color", RescueUITheme.ACCENT_TITLE)
+	vb.add_child(mvl)
+	var mus_slider := HSlider.new()
+	mus_slider.min_value = 0.0
+	mus_slider.max_value = 100.0
+	mus_slider.value = get_node("/root/AudioManager").music_volume * 100.0 if has_node("/root/AudioManager") else 50.0
+	mus_slider.value_changed.connect(func(v: float):
+		if has_node("/root/AudioManager"):
+			get_node("/root/AudioManager").set_music_volume(v / 100.0)
+	)
+	vb.add_child(mus_slider)
+
+	# SFX Volume
+	var svl := Label.new()
+	svl.text = "SFX VOLUME"
+	svl.add_theme_font_size_override("font_size", 11)
+	svl.add_theme_color_override("font_color", RescueUITheme.ACCENT_TITLE)
+	vb.add_child(svl)
+	var sfx_slider := HSlider.new()
+	sfx_slider.min_value = 0.0
+	sfx_slider.max_value = 100.0
+	sfx_slider.value = get_node("/root/AudioManager").sfx_volume * 100.0 if has_node("/root/AudioManager") else 85.0
+	sfx_slider.value_changed.connect(func(v: float):
+		if has_node("/root/AudioManager"):
+			get_node("/root/AudioManager").set_sfx_volume(v / 100.0)
+	)
+	vb.add_child(sfx_slider)
 
 	# Mouse Sensitivity
 	var sr := HBoxContainer.new()

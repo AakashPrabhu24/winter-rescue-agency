@@ -138,6 +138,8 @@ func toggle_dispatch_board(force_state = null) -> void:
 		return
 	_board_open = (not _board_open) if force_state == null else bool(force_state)
 	_board_panel.visible = _board_open
+	if has_node("/root/AudioManager"):
+		get_node("/root/AudioManager").play_ui_click()
 	if _board_open:
 		_refresh_board_preview()
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -190,6 +192,15 @@ func dispatch_next_mission() -> Dictionary:
 	_show_alert("DISPATCHED  ·  W%d LVL %d  ·  %s  (%s)" % [
 		int(m["wave"]), int(m["difficulty_level"]), String(m["title"]).to_upper(), mod_txt
 	], Color(0.76, 0.56, 1.0), 5.0)
+	if has_node("/root/AudioManager"):
+		var am := get_node("/root/AudioManager")
+		am.play_sfx("sos_dispatch", -3.0, 1.0)
+		var m_mods: Array = m.get("modifiers", [])
+		if m_mods.has("BLIZZARD") or m_mods.has("NIGHT_SQUALL") or m_mods.has("AVALANCHE_AMBUSH"):
+			am.play_music("disaster", 1.1)
+		else:
+			am.play_music("ingame", 1.1)
+		am.set_wind_intensity(float(m.get("wind_strength", 1.0)) * 0.65)
 	mission_changed.emit(m)
 	print("[MissionManager] Dispatched %s | %s | mods=%s | fog=%.2fx | wind=%.2f | av=%.2f | t=%.0fs | reward=%s" % [
 		String(m["mission_key"]), String(m["title"]), str(m["modifiers"]),
@@ -367,6 +378,10 @@ func _clear_mission_modifiers() -> void:
 			pm.direction = Vector3(0.15, -1.0, 0.05)
 	if _car and "black_ice_enabled" in _car:
 		_car.set("black_ice_enabled", false)
+	if has_node("/root/AudioManager"):
+		var am := get_node("/root/AudioManager")
+		am.play_music("ingame", 1.2)
+		am.set_wind_intensity(0.32)
 
 
 func _snap_to_terrain(p: Vector3) -> Vector3:
@@ -427,6 +442,10 @@ func _trigger_avalanche_ambush() -> void:
 
 	if _atmosphere_fx:
 		_atmosphere_fx.trigger_avalanche_dust(p)
+	if has_node("/root/AudioManager"):
+		var am := get_node("/root/AudioManager")
+		am.play_sfx("avalanche_rumble", -1.5, randf_range(0.94, 1.04))
+		am.play_music("disaster", 0.7)
 	_show_alert("AVALANCHE AMBUSH! WATCH FOR FALLING SNOW!", Color(1.0, 0.34, 0.22), 5.5)
 
 
@@ -447,6 +466,8 @@ func _complete_current_victim() -> void:
 		)
 		initial_route_dist = maxf(60.0, _get_actor_pos().distance_to(active_victim_pos))
 		_update_badge_ui()
+		if has_node("/root/AudioManager"):
+			get_node("/root/AudioManager").play_sfx("sos_dispatch", -3.0, 1.08)
 		_show_alert("VICTIM 1 EXTRACTED! SECOND SOS AT %s (%s)!" % [
 			String(next_v["clue_area"]).to_upper(), String(next_v["title"]).to_upper()
 		], Color(1.0, 0.78, 0.24), 6.0)
@@ -464,6 +485,8 @@ func _complete_current_victim() -> void:
 	_clear_mission_modifiers()
 	_update_badge_ui()
 	_refresh_board_preview()
+	if has_node("/root/AudioManager"):
+		get_node("/root/AudioManager").play_sfx("mission_complete", -2.5, 1.0)
 	_show_alert("RESCUE COMPLETE! +%s  ·  [G] DISPATCH LVL %d" % [
 		MissionGenerator.format_inr(reward), completed + 1
 	], Color(0.32, 0.94, 0.56), 6.5)
@@ -495,6 +518,8 @@ func _process(delta: float) -> void:
 		_clear_mission_modifiers()
 		_update_badge_ui()
 		_refresh_board_preview()
+		if has_node("/root/AudioManager"):
+			get_node("/root/AudioManager").play_sfx("mission_fail", -2.5, 1.0)
 		_show_alert("MISSION TIMED OUT  ·  [G] RE-DISPATCH", Color(1.0, 0.34, 0.26), 5.5)
 		return
 

@@ -159,6 +159,10 @@ func enter_vehicle(player: CharacterBody3D) -> void:
 	if tp_cam: tp_cam.current = false
 
 	# Disable player physics & collider while keeping character VISIBLE during entry animation!
+	if has_node("/root/AudioManager"):
+		var am := get_node("/root/AudioManager")
+		am.set_walking(false, 0.0)
+		am.play_sfx("car_get_in", -3.5, randf_range(0.96, 1.04))
 	player.velocity = Vector3.ZERO
 	player.visible = true
 	player.set_physics_process(false)
@@ -233,6 +237,8 @@ func exit_vehicle() -> void:
 	_trans_cam.global_transform = start_cam_xf
 	_trans_cam.current = true
 	interaction_prompt_changed.emit(vehicle_display_name, "Getting out...", true)
+	if has_node("/root/AudioManager"):
+		get_node("/root/AudioManager").play_sfx("car_get_in", -5.0, randf_range(0.90, 0.98))
 
 	# Unparent back into world scene while animating outward to a raycast-checked safe spot
 	var seat_world := player.global_position
@@ -352,6 +358,8 @@ func handle_shared_input(event: InputEvent) -> bool:
 		return true
 	if event.is_action_pressed("veh_lights"):
 		lights_on = not lights_on
+		if has_node("/root/AudioManager"):
+			get_node("/root/AudioManager").play_ui_click()
 		_on_lights_toggled(lights_on)
 		return true
 	if event.is_action_pressed("veh_siren"):

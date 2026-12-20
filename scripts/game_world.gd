@@ -162,6 +162,12 @@ func _ready() -> void:
 	# Spawn safely on the HQ Compound Pad facing the rescue trucks, helicopters, and WINTER RESCUE HQ sign!
 	_teleport_to("HQ Rescue Base", Vector3(15.0, 31.5, -24.0))
 
+	if has_node("/root/AudioManager"):
+		var am := get_node("/root/AudioManager")
+		am.set_music_ducked(false)
+		am.play_music("ingame", 1.2)
+		am.set_wind_intensity(0.32)
+
 
 func _spawn_landmark_name_tags() -> void:
 	var tags := [
@@ -691,6 +697,8 @@ func set_character_role(role_name: String, all_weapons: bool, model_path: String
 		_player.set_character_model(model_path)
 	_apply_player_shading()
 	_update_hud()
+	if has_node("/root/AudioManager"):
+		get_node("/root/AudioManager").play_ui_click()
 
 
 func _unhandled_input(event: InputEvent) -> void:

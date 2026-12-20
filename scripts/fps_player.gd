@@ -222,6 +222,9 @@ func _physics_process(delta: float) -> void:
 			var impact_speed := maxf(0.0, -_last_air_vy)
 			if impact_speed > 1.5:
 				_landing_dip = clampf((impact_speed - 1.0) * 0.012, 0.0, 0.08)
+				if has_node("/root/AudioManager"):
+					var land_db := lerpf(-13.0, -3.5, clampf((impact_speed - 1.5) / 10.0, 0.0, 1.0))
+					get_node("/root/AudioManager").play_sfx("land_snow", land_db, randf_range(0.92, 1.08))
 			_last_air_vy = 0.0
 	else:
 		_coyote_timer = maxf(0.0, _coyote_timer - delta)
@@ -247,6 +250,8 @@ func _physics_process(delta: float) -> void:
 		_coyote_timer = 0.0
 		_jump_buffer_timer = 0.0
 		_landing_dip = 0.0
+		if has_node("/root/AudioManager"):
+			get_node("/root/AudioManager").play_sfx("jump", -8.0, randf_range(0.94, 1.08))
 
 	var input_dir := Vector2.ZERO
 	if Input.is_key_pressed(KEY_W):
@@ -334,6 +339,10 @@ func _physics_process(delta: float) -> void:
 
 	# Subtle FP headbob & strafe roll
 	var horiz_speed := Vector2(velocity.x, velocity.z).length()
+	if has_node("/root/AudioManager"):
+		var walking_on_snow := floor_after_move and horiz_speed > 0.35
+		var step_ratio := clampf(horiz_speed / maxf(sprint_speed, 0.01), 0.0, 1.0)
+		get_node("/root/AudioManager").set_walking(walking_on_snow, step_ratio)
 	if floor_after_move and horiz_speed > 0.25 and not _is_third_person:
 		var speed_ratio := clampf(horiz_speed / maxf(sprint_speed, 0.01), 0.0, 1.0)
 		var bob_freq := lerpf(7.5, 13.0, speed_ratio)

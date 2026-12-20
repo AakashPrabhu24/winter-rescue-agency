@@ -67,6 +67,11 @@ func _ready() -> void:
 			_day_night.get_clock_string(),
 			_day_night.get_night_factor()
 		)
+	if has_node("/root/AudioManager"):
+		var am := get_node("/root/AudioManager")
+		am.stop_gameplay_loops()
+		am.set_music_ducked(false)
+		am.play_music("menu", 0.8)
 
 
 func _find_day_night() -> void:
@@ -136,6 +141,12 @@ func _build_all_screens() -> void:
 func _show_screen(screen: Screen) -> void:
 	for key in _panels:
 		_panels[key].visible = (key == screen)
+	if has_node("/root/AudioManager"):
+		var am := get_node("/root/AudioManager")
+		if screen in [Screen.HOST, Screen.JOIN, Screen.PUBLIC_LOBBIES, Screen.LIVE_LOBBY]:
+			am.play_music("lobby", 0.9)
+		else:
+			am.play_music("menu", 0.9)
 
 
 func _make_screen_root() -> VBoxContainer:
@@ -447,15 +458,56 @@ func _build_options() -> Control:
 
 	var audio := VBoxContainer.new()
 	audio.name = "AUDIO"
+	audio.add_theme_constant_override("separation", 6)
 	var vol_label := Label.new()
 	vol_label.text = "Master Volume"
 	audio.add_child(vol_label)
 	var vol_slider := HSlider.new()
-	vol_slider.value = 80
+	vol_slider.min_value = 0
+	vol_slider.max_value = 100
+	vol_slider.value = clampf(db_to_linear(AudioServer.get_bus_volume_db(0)) * 100.0, 0.0, 100.0)
 	vol_slider.value_changed.connect(func(v: float):
-		AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.001, v / 100.0)))
+		if has_node("/root/AudioManager"):
+			get_node("/root/AudioManager").set_master_volume(v / 100.0)
+		else:
+			AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.001, v / 100.0)))
 	)
 	audio.add_child(vol_slider)
+
+	var mus_label := Label.new()
+	mus_label.text = "Music Volume"
+	audio.add_child(mus_label)
+	var mus_slider := HSlider.new()
+	mus_slider.min_value = 0
+	mus_slider.max_value = 100
+	mus_slider.value = get_node("/root/AudioManager").music_volume * 100.0 if has_node("/root/AudioManager") else 50.0
+	mus_slider.value_changed.connect(func(v: float):
+		if has_node("/root/AudioManager"):
+			get_node("/root/AudioManager").set_music_volume(v / 100.0)
+	)
+	audio.add_child(mus_slider)
+
+	var sfx_label := Label.new()
+	sfx_label.text = "SFX Volume"
+	audio.add_child(sfx_label)
+	var sfx_slider := HSlider.new()
+	sfx_slider.min_value = 0
+	sfx_slider.max_value = 100
+	sfx_slider.value = get_node("/root/AudioManager").sfx_volume * 100.0 if has_node("/root/AudioManager") else 85.0
+	sfx_slider.value_changed.connect(func(v: float):
+		if has_node("/root/AudioManager"):
+			get_node("/root/AudioManager").set_sfx_volume(v / 100.0)
+	)
+	audio.add_child(sfx_slider)
+
+	var mute_check := CheckBox.new()
+	mute_check.text = "Mute All Audio"
+	mute_check.button_pressed = get_node("/root/AudioManager").muted if has_node("/root/AudioManager") else false
+	mute_check.toggled.connect(func(on: bool):
+		if has_node("/root/AudioManager"):
+			get_node("/root/AudioManager").set_muted(on)
+	)
+	audio.add_child(mute_check)
 	tabs.add_child(audio)
 
 	var graphics := VBoxContainer.new()

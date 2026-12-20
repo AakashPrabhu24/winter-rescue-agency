@@ -28,6 +28,11 @@ func _ready() -> void:
 	_pause_menu.name = "PauseMenu"
 	add_child(_pause_menu)
 	_pause_menu.configure(null, Callable(), true)
+	if has_node("/root/AudioManager"):
+		var am := get_node("/root/AudioManager")
+		am.stop_gameplay_loops()
+		am.set_music_ducked(false)
+		am.play_music("tutorial", 0.9)
 
 
 func _build_hud() -> void:
@@ -63,6 +68,8 @@ func _select_role(role_name: String, all_weapons: bool, model_path: String) -> v
 		_player.set_character_model(model_path)
 	var weapon_note := " | Weaponry: ALL WEAPONS UNLOCKED" if all_weapons else " | Weaponry: Standard"
 	_hud_label.text = "TRAINING ROOM - CHARACTER SELECT\nPress [1] SWAT (All Weaponry) | [2] Businessman\nSelected Role: %s%s" % [selected_role, weapon_note]
+	if has_node("/root/AudioManager"):
+		get_node("/root/AudioManager").play_ui_click()
 
 
 func _spawn_model(path: String, pos: Vector3, rot_y: float, label_text: String) -> Node3D:
