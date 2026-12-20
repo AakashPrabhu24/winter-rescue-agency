@@ -295,8 +295,21 @@ static func generate_next_mission(state: Dictionary) -> Dictionary:
 		else:
 			fallback_msg += " Conditions are getting brutal!"
 
+	var raw_tools: Variant = p_manifest.get("recommended_tools", ["spade", "pickaxe", "sledge_hammer", "crowbar"])
+	var rec_tools: Array[String] = []
+	if raw_tools is Array:
+		for rt in (raw_tools as Array):
+			rec_tools.append(String(rt))
+	if rec_tools.is_empty():
+		rec_tools = ["spade", "pickaxe", "crowbar"]
+
+	var call_transcript: String = String(p_manifest.get("call_transcript", fallback_msg))
+	var snow_hits_req: int = mini(10, 5 + int(floor(float(difficulty_level - 1) * 0.4)))
+	var ice_hits_req: int = mini(9, 4 + int(floor(float(difficulty_level - 1) * 0.35)))
+
 	return {
 		"mission_key": mission_key,
+		"event_type": "AVALANCHE_RESCUE",
 		"wave": wave,
 		"step_in_wave": step_in_wave,
 		"difficulty_level": difficulty_level,
@@ -305,6 +318,10 @@ static func generate_next_mission(state: Dictionary) -> Dictionary:
 		"secondary_id": String(secondary.get("id", "")),
 		"clue_area": String(primary["clue_area"]),
 		"scenario": String(primary["scenario"]),
+		"call_transcript": call_transcript,
+		"recommended_tools": rec_tools,
+		"snow_hits_required": snow_hits_req,
+		"ice_hits_required": ice_hits_req,
 		"victim_coords": primary["victim_coords"],
 		"world_pos": p_world,
 		"victim_pos": p_victim,
@@ -325,6 +342,23 @@ static func generate_next_mission(state: Dictionary) -> Dictionary:
 		"next_deck": next_deck,
 		"last_mission_id": primary_id,
 	}
+
+
+static func get_next_event_interval(completed_missions: int) -> float:
+	# Tightens auto-escalating avalanche intervals as completed_missions climbs
+	var base: float = 34.0 - float(maxi(0, completed_missions)) * 2.2
+	return maxf(14.0, base)
+
+
+static func generate_avalanche_mission(state: Dictionary) -> Dictionary:
+	var m: Dictionary = generate_next_mission(state)
+	m["event_type"] = "AVALANCHE_RESCUE"
+	if not m.has("recommended_tools"):
+		var fallback_tools: Array[String] = ["spade", "pickaxe", "sledge_hammer", "crowbar"]
+		m["recommended_tools"] = fallback_tools
+	if not m.has("call_transcript"):
+		m["call_transcript"] = String(m.get("fallback_message", "Mayday! Buried in snow — need extraction!"))
+	return m
 
 
 static func format_inr(amount: int) -> String:

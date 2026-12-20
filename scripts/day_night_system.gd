@@ -151,6 +151,14 @@ const KEYFRAMES := [
 var weather_fog_mult: float = 1.0
 var weather_night_squall: bool = false
 var weather_blizzard: bool = false
+var _altitude_y: float = 0.0
+var _alt_factor: float = 0.0
+
+
+func set_altitude(alt_y: float) -> void:
+	_altitude_y = alt_y
+	var raw_t: float = clampf((alt_y - 45.0) / (180.0 - 45.0), 0.0, 1.0)
+	_alt_factor = raw_t * raw_t * (3.0 - 2.0 * raw_t)
 
 
 func set_weather_modifiers(fog_mult: float, night_squall: bool, blizzard: bool) -> void:
@@ -460,12 +468,16 @@ func _apply_state(force_emit: bool) -> void:
 			sun_scale = 0.24
 		if _sun_light:
 			_sun_light.light_energy = float(s["sun_e"]) * sun_scale
+		if _alt_factor > 0.01:
+			fog_col = fog_col.lerp(Color(0.68, 0.78, 0.90), _alt_factor * 0.42)
+			amb_col = amb_col.lerp(Color(0.64, 0.76, 0.94), _alt_factor * 0.30)
+		var alt_fog_mult: float = 1.0 + _alt_factor * 1.45
 		_env.background_color = (s["mid"] as Color).lerp(Color(0.04, 0.06, 0.12), 0.62 if weather_night_squall else 0.0)
 		_env.ambient_light_color = amb_col
 		_env.ambient_light_energy = amb_e
 		_env.fog_light_color = fog_col
-		_env.fog_density = float(s["fog_d"]) * max_fog_density_scale * weather_fog_mult * (1.42 if weather_blizzard else 1.0)
-		_env.fog_aerial_perspective = clampf(0.45 + (0.28 if weather_blizzard else 0.0), 0.0, 0.85)
+		_env.fog_density = float(s["fog_d"]) * max_fog_density_scale * weather_fog_mult * alt_fog_mult * (1.42 if weather_blizzard else 1.0)
+		_env.fog_aerial_perspective = clampf(0.45 + _alt_factor * 0.25 + (0.28 if weather_blizzard else 0.0), 0.0, 0.90)
 		_env.fog_sun_scatter = 0.28 if not weather_night_squall else 0.08
 		_env.tonemap_mode = Environment.TONE_MAPPER_ACES
 		_env.tonemap_exposure = float(s["exposure"]) * (0.88 if weather_night_squall else 1.0)
@@ -476,8 +488,8 @@ func _apply_state(force_emit: bool) -> void:
 		_env.glow_bloom = 0.14
 		_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 		_env.adjustment_enabled = true
-		_env.adjustment_contrast = 1.08 if not weather_blizzard else 0.98
-		_env.adjustment_saturation = 1.08 if not weather_blizzard else 0.78
+		_env.adjustment_contrast = (1.08 if not weather_blizzard else 0.98) + _alt_factor * 0.04
+		_env.adjustment_saturation = (1.08 if not weather_blizzard else 0.78) - _alt_factor * 0.16
 		_env.adjustment_brightness = 0.99 if not weather_night_squall else 0.92
 
 	# Sky shader uniforms

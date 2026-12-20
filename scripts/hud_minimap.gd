@@ -1,26 +1,49 @@
 class_name HudMinimap
 extends CanvasLayer
 
-## Sleek rounded bottom-left HUD Minimap (GTA V / Forza Horizon inspired)
-## using a lightweight orthographic top-down SubViewport camera with color-coded
-## 2D blip icons, North (N) compass indicator, and [M] expanded / north-up toggle.
+## Sleek rounded frosted-glass bottom-left HUD Minimap powered by a static
+## 1024x1024 stylized top-down 2D PNG map (zero SubViewport / Camera3D overhead).
+## Supports smooth [M] expand toggle and crisp 2D icon markers for Player,
+## Kia Tasman Pickup, RescueHeli, HQ compound, and pulsing Avalanche Objective pin.
+
+signal map_expanded_changed(expanded: bool)
 
 const UITheme := preload("res://scripts/ui_theme.gd")
+const MAP_PATH := "res://assets/ui/world_minimap.png"
 
-var _player: Node3D
-var _car: Node3D
-var _heli: Node3D
-var _mission_mgr: Node
-var _vp: SubViewport
-var _cam: Camera3D
-var _frame: PanelContainer
-var _blip_layer: Control
-var _north_lbl: Label
+# Exact world-space bounds matching generate_minimap.py
+const WORLD_MIN_X: float = -1024.0
+const WORLD_MAX_X: float = 1024.0
+const WORLD_MIN_Z: float = -1024.0
+const WORLD_MAX_Z: float = 1024.0
+const WORLD_SPAN_X: float = WORLD_MAX_X - WORLD_MIN_X
+const WORLD_SPAN_Z: float = WORLD_MAX_Z - WORLD_MIN_Z
+const HQ_WORLD_POS: Vector3 = Vector3(15.0, 29.0, -48.0)
+
+const COMPACT_PX: float = 160.0
+const EXPANDED_PX: float = 304.0
+const COMPACT_VIEW_M: float = 520.0
+const EXPANDED_VIEW_M: float = 2048.0
+
+var _player: Node3D = null
+var _car: Node3D = null
+var _heli: Node3D = null
+var _mission_mgr: Node = null
+
+var _frame: PanelContainer = null
+var _map_rect: TextureRect = null
+var _atlas: AtlasTexture = null
+var _base_tex: Texture2D = null
+var _blip_layer: Control = null
+var _north_lbl: Label = null
+var _hint_lbl: Label = null
+
 var _expanded: bool = false
-var _north_up: bool = true
-var _ortho_size: float = 135.0
-var _map_px: float = 156.0
-var _blips: Array[Dictionary] = []
+var _map_px: float = COMPACT_PX
+var _view_span_m: float = COMPACT_VIEW_M
+var _view_center_xz: Vector2 = Vector2.ZERO
+var _pulse_time: float = 0.0
+var _tex_size: Vector2 = Vector2(1024.0, 1024.0)
 
 
 func setup(player: Node3D, car: Node3D, heli: Node3D, mission_mgr: Node) -> void:
@@ -30,6 +53,10 @@ func setup(player: Node3D, car: Node3D, heli: Node3D, mission_mgr: Node) -> void
 	_heli = heli
 	_mission_mgr = mission_mgr
 
+	_base_tex = _load_map_texture()
+	if _base_tex != null:
+		_tex_size = _base_tex.get_size()
+
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -38,38 +65,34 @@ func setup(player: Node3D, car: Node3D, heli: Node3D, mission_mgr: Node) -> void
 	_frame = PanelContainer.new()
 	_frame.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_frame.offset_left = 20.0
-	_frame.offset_top = -246.0
-	_frame.offset_right = 192.0
+	_frame.offset_top = -78.0 - _map_px - 12.0
+	_frame.offset_right = 20.0 + _map_px + 12.0
 	_frame.offset_bottom = -78.0
-	_frame.add_theme_stylebox_override("panel", UITheme.make_rounded_glass(Color(0.055, 0.075, 0.11, 0.90), Color(0.76, 0.56, 1.0, 0.55), 18, 6, 6))
+	_frame.add_theme_stylebox_override(
+		"panel",
+		UITheme.make_rounded_glass(Color(0.055, 0.075, 0.11, 0.90), Color(0.76, 0.56, 1.0, 0.55), 18, 6, 6)
+	)
 	root.add_child(_frame)
 
 	var container := Control.new()
 	container.custom_minimum_size = Vector2(_map_px, _map_px)
 	container.clip_contents = true
+	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_frame.add_child(container)
 
-	var svc := SubViewportContainer.new()
-	svc.set_anchors_preset(Control.PRESET_FULL_RECT)
-	svc.stretch = true
-	container.add_child(svc)
+	_map_rect = TextureRect.new()
+	_map_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_map_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_map_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	_map_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if _base_tex != null:
+		_atlas = AtlasTexture.new()
+		_atlas.atlas = _base_tex
+		_atlas.region = Rect2(Vector2.ZERO, _tex_size)
+		_map_rect.texture = _atlas
+	container.add_child(_map_rect)
 
-	_vp = SubViewport.new()
-	_vp.size = Vector2i(220, 220)
-	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	_vp.transparent_bg = false
-	_vp.world_3d = player.get_world_3d()
-	svc.add_child(_vp)
-
-	_cam = Camera3D.new()
-	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	_cam.size = _ortho_size
-	_cam.near = 1.0
-	_cam.far = 900.0
-	_cam.current = true
-	_vp.add_child(_cam)
-
-	# 2D Blip overlay drawn crisp on top of the minimap feed
+	# 2D icon marker overlay drawn crisp on top of the PNG map
 	_blip_layer = Control.new()
 	_blip_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_blip_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -78,108 +101,234 @@ func setup(player: Node3D, car: Node3D, heli: Node3D, mission_mgr: Node) -> void
 
 	_north_lbl = Label.new()
 	_north_lbl.text = "N"
-	_north_lbl.add_theme_font_size_override("font_size", 10)
-	_north_lbl.add_theme_color_override("font_color", Color(1.0, 0.78, 0.34))
+	_north_lbl.add_theme_font_size_override("font_size", 11)
+	_north_lbl.add_theme_color_override("font_color", Color(1.0, 0.80, 0.34))
+	_north_lbl.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.06, 0.90))
+	_north_lbl.add_theme_constant_override("outline_size", 3)
 	_north_lbl.position = Vector2(_map_px * 0.5 - 4.0, 4.0)
 	container.add_child(_north_lbl)
 
-	var hint := Label.new()
-	hint.text = "[M] MAP"
-	hint.add_theme_font_size_override("font_size", 9)
-	hint.add_theme_color_override("font_color", Color(0.84, 0.90, 1.0, 0.78))
-	hint.position = Vector2(8.0, _map_px - 16.0)
-	container.add_child(hint)
+	_hint_lbl = Label.new()
+	_hint_lbl.text = "[M] MAP"
+	_hint_lbl.add_theme_font_size_override("font_size", 9)
+	_hint_lbl.add_theme_color_override("font_color", Color(0.88, 0.93, 1.0, 0.86))
+	_hint_lbl.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.06, 0.88))
+	_hint_lbl.add_theme_constant_override("outline_size", 2)
+	_hint_lbl.position = Vector2(8.0, _map_px - 17.0)
+	container.add_child(_hint_lbl)
+
+	_update_layout()
+	_update_atlas_region()
+
+
+func _load_map_texture() -> Texture2D:
+	if ResourceLoader.exists(MAP_PATH):
+		var res: Resource = load(MAP_PATH)
+		if res is Texture2D:
+			return res as Texture2D
+	if FileAccess.file_exists(MAP_PATH):
+		var abs_path: String = ProjectSettings.globalize_path(MAP_PATH)
+		var img: Image = Image.load_from_file(abs_path)
+		if img != null and not img.is_empty():
+			return ImageTexture.create_from_image(img)
+	return null
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if get_tree().paused:
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_M:
-		toggle_expand()
-		get_viewport().set_input_as_handled()
+	if event is InputEventKey:
+		var kev := event as InputEventKey
+		if kev.pressed and not kev.echo and kev.keycode == KEY_M:
+			toggle_expand()
+			get_viewport().set_input_as_handled()
 
 
 func toggle_expand() -> void:
 	_expanded = not _expanded
-	_ortho_size = 320.0 if _expanded else 135.0
-	_map_px = 280.0 if _expanded else 156.0
-	if _cam:
-		_cam.size = _ortho_size
-	if _frame:
+	_map_px = EXPANDED_PX if _expanded else COMPACT_PX
+	_view_span_m = EXPANDED_VIEW_M if _expanded else COMPACT_VIEW_M
+	_update_layout()
+	_update_atlas_region()
+	if _blip_layer != null:
+		_blip_layer.queue_redraw()
+	map_expanded_changed.emit(_expanded)
+
+
+func _update_layout() -> void:
+	if _frame != null:
 		_frame.offset_left = 20.0
-		_frame.offset_top = -370.0 if _expanded else -246.0
+		_frame.offset_top = -78.0 - _map_px - 12.0
 		_frame.offset_right = 20.0 + _map_px + 12.0
 		_frame.offset_bottom = -78.0
-	if _north_lbl:
+		var container := _frame.get_child(0) as Control
+		if container != null:
+			container.custom_minimum_size = Vector2(_map_px, _map_px)
+	if _north_lbl != null:
 		_north_lbl.position = Vector2(_map_px * 0.5 - 4.0, 4.0)
+	if _hint_lbl != null:
+		_hint_lbl.text = "[M] CLOSE" if _expanded else "[M] MAP"
+		_hint_lbl.position = Vector2(8.0, _map_px - 17.0)
 
 
 func _get_focus_node() -> Node3D:
-	if is_instance_valid(_car) and _car.get("entity") and _car.get("entity").is_active:
-		return _car
-	if is_instance_valid(_heli) and _heli.get("entity") and _heli.get("entity").is_active:
-		return _heli
+	if is_instance_valid(_car):
+		var ce: Variant = _car.get("entity")
+		if ce != null and bool(ce.get("is_active")):
+			return _car
+	if is_instance_valid(_heli):
+		var he: Variant = _heli.get("entity")
+		if he != null and bool(he.get("is_active")):
+			return _heli
 	return _player
 
 
-func _process(_d: float) -> void:
-	var focus := _get_focus_node()
-	if focus == null or _cam == null:
-		return
-	var p := focus.global_position
-	var yaw := 0.0 if _north_up else focus.global_rotation.y
-	_cam.position = Vector3(p.x, p.y + 240.0, p.z)
-	_cam.rotation = Vector3(-PI * 0.5, yaw, 0.0)
-	_blip_layer.queue_redraw()
+func _process(delta: float) -> void:
+	_pulse_time += delta
+	_update_atlas_region()
+	if _blip_layer != null:
+		_blip_layer.queue_redraw()
 
 
-func _world_to_map(wp: Vector3, center: Vector3, yaw: float) -> Vector2:
-	var sz := _blip_layer.size
-	var dx := wp.x - center.x
-	var dz := wp.z - center.z
-	var c := cos(-yaw)
-	var s := sin(-yaw)
-	var rx := dx * c - dz * s
-	var rz := dx * s + dz * c
-	var half := _ortho_size * 0.5
-	var uv := Vector2(rx / (half * 2.0) + 0.5, rz / (half * 2.0) + 0.5)
-	return Vector2(clampf(uv.x, 0.06, 0.94) * sz.x, clampf(uv.y, 0.06, 0.94) * sz.y)
+func _update_atlas_region() -> void:
+	var focus: Node3D = _get_focus_node()
+	var half_span: float = _view_span_m * 0.5
+	if _expanded:
+		_view_center_xz = Vector2(
+			(WORLD_MIN_X + WORLD_MAX_X) * 0.5,
+			(WORLD_MIN_Z + WORLD_MAX_Z) * 0.5
+		)
+	elif focus != null:
+		var fp: Vector3 = focus.global_position
+		_view_center_xz = Vector2(
+			clampf(fp.x, WORLD_MIN_X + half_span, WORLD_MAX_X - half_span),
+			clampf(fp.z, WORLD_MIN_Z + half_span, WORLD_MAX_Z - half_span)
+		)
+	else:
+		_view_center_xz = Vector2(HQ_WORLD_POS.x, HQ_WORLD_POS.z)
+
+	if _atlas != null:
+		var min_wx: float = _view_center_xz.x - half_span
+		var min_wz: float = _view_center_xz.y - half_span
+		var rx: float = ((min_wx - WORLD_MIN_X) / WORLD_SPAN_X) * _tex_size.x
+		var ry: float = ((min_wz - WORLD_MIN_Z) / WORLD_SPAN_Z) * _tex_size.y
+		var rw: float = (_view_span_m / WORLD_SPAN_X) * _tex_size.x
+		var rh: float = (_view_span_m / WORLD_SPAN_Z) * _tex_size.y
+		_atlas.region = Rect2(rx, ry, rw, rh)
+
+
+func _world_to_map(wp: Vector3, clamp_to_edge: bool = true) -> Vector2:
+	var sz: Vector2 = _blip_layer.size if _blip_layer != null else Vector2(_map_px, _map_px)
+	var half_span: float = _view_span_m * 0.5
+	var u: float = (wp.x - (_view_center_xz.x - half_span)) / _view_span_m
+	var v: float = (wp.z - (_view_center_xz.y - half_span)) / _view_span_m
+	if clamp_to_edge:
+		u = clampf(u, 0.055, 0.945)
+		v = clampf(v, 0.055, 0.945)
+	return Vector2(u * sz.x, v * sz.y)
+
+
+func _get_active_objective_pos_safe() -> Dictionary:
+	if _mission_mgr == null:
+		return {"active": false, "pos": Vector3.ZERO}
+	if _mission_mgr.has_method("get_active_objective_pos"):
+		var obj_v: Variant = _mission_mgr.call("get_active_objective_pos")
+		if obj_v is Vector3:
+			var obj_pos := obj_v as Vector3
+			if obj_pos != Vector3.ZERO:
+				return {"active": true, "pos": obj_pos}
+	var m_active: Variant = _mission_mgr.get("mission_active")
+	if bool(m_active):
+		var vpos_v: Variant = _mission_mgr.get("active_victim_pos")
+		if vpos_v is Vector3:
+			return {"active": true, "pos": vpos_v as Vector3}
+	return {"active": false, "pos": Vector3.ZERO}
 
 
 func _draw_blips() -> void:
-	var focus := _get_focus_node()
-	if focus == null:
+	var focus: Node3D = _get_focus_node()
+	if focus == null or _blip_layer == null:
 		return
-	var center := focus.global_position
-	var yaw := 0.0 if _north_up else focus.global_rotation.y
-	var sz := _blip_layer.size
 
-	# Static Rescue HQ marker
-	_draw_dot(_world_to_map(Vector3(15.0, 29.0, -48.0), center, yaw), Color(0.78, 0.52, 1.0), 5.0)
-	# Kia Pickup marker
+	# HQ icon (purple badge with crisp white H)
+	_draw_hq_marker(_world_to_map(HQ_WORLD_POS))
+
+	# Kia Tasman Pickup marker (cyan diamond)
 	if is_instance_valid(_car):
-		_draw_dot(_world_to_map(_car.global_position, center, yaw), Color(0.32, 0.90, 1.0), 4.6)
-	# Rescue Helicopter marker
-	if is_instance_valid(_heli):
-		_draw_dot(_world_to_map(_heli.global_position, center, yaw), Color(0.98, 0.72, 0.24), 4.8)
-	# Active SOS Mission marker (pulsing orange!)
-	if _mission_mgr and _mission_mgr.get("mission_active"):
-		var vpos: Vector3 = _mission_mgr.get("active_victim_pos")
-		_draw_dot(_world_to_map(vpos, center, yaw), Color(1.0, 0.34, 0.20), 6.2)
+		_draw_car_marker(_world_to_map(_car.global_position))
 
-	# Player heading arrow centered on minimap
-	var mid := sz * 0.5
-	var p_yaw := focus.global_rotation.y - yaw
+	# Rescue Helicopter marker (gold rotor-cross)
+	if is_instance_valid(_heli):
+		_draw_heli_marker(_world_to_map(_heli.global_position))
+
+	# Pulsing Avalanche Objective pin
+	var obj_info: Dictionary = _get_active_objective_pos_safe()
+	if bool(obj_info["active"]):
+		var vpos: Vector3 = obj_info["pos"] as Vector3
+		_draw_objective_pin(_world_to_map(vpos))
+
+	# Player directional heading arrow
+	var pt: Vector2 = _world_to_map(focus.global_position)
+	var p_yaw: float = focus.global_rotation.y
 	var fwd := Vector2(-sin(p_yaw), -cos(p_yaw))
 	var rgt := Vector2(-fwd.y, fwd.x)
-	var tri := PackedVector2Array([
-		mid + fwd * 8.0,
-		mid - fwd * 5.0 + rgt * 5.0,
-		mid - fwd * 5.0 - rgt * 5.0,
+	var outline_tri := PackedVector2Array([
+		pt + fwd * 9.5,
+		pt - fwd * 6.5 + rgt * 6.5,
+		pt - fwd * 3.5,
+		pt - fwd * 6.5 - rgt * 6.5,
 	])
-	_blip_layer.draw_colored_polygon(tri, Color(0.98, 0.98, 1.0))
+	var inner_tri := PackedVector2Array([
+		pt + fwd * 7.6,
+		pt - fwd * 4.8 + rgt * 4.8,
+		pt - fwd * 2.2,
+		pt - fwd * 4.8 - rgt * 4.8,
+	])
+	_blip_layer.draw_colored_polygon(outline_tri, Color(0.03, 0.04, 0.07, 0.92))
+	_blip_layer.draw_colored_polygon(inner_tri, Color(0.98, 0.99, 1.0, 1.0))
 
 
-func _draw_dot(pt: Vector2, col: Color, r: float) -> void:
-	_blip_layer.draw_circle(pt, r + 1.5, Color(0.03, 0.04, 0.06, 0.85))
-	_blip_layer.draw_circle(pt, r, col)
+func _draw_hq_marker(pt: Vector2) -> void:
+	var r: float = 6.2
+	_blip_layer.draw_rect(Rect2(pt - Vector2(r + 1.2, r + 1.2), Vector2((r + 1.2) * 2.0, (r + 1.2) * 2.0)), Color(0.03, 0.04, 0.08, 0.90))
+	_blip_layer.draw_rect(Rect2(pt - Vector2(r, r), Vector2(r * 2.0, r * 2.0)), Color(0.62, 0.38, 0.98, 1.0))
+	var w := Color(0.98, 0.98, 1.0, 1.0)
+	_blip_layer.draw_line(pt + Vector2(-2.6, -3.2), pt + Vector2(-2.6, 3.2), w, 1.6)
+	_blip_layer.draw_line(pt + Vector2(2.6, -3.2), pt + Vector2(2.6, 3.2), w, 1.6)
+	_blip_layer.draw_line(pt + Vector2(-2.6, 0.0), pt + Vector2(2.6, 0.0), w, 1.5)
+
+
+func _draw_car_marker(pt: Vector2) -> void:
+	var r: float = 5.4
+	var outer := PackedVector2Array([
+		pt + Vector2(0.0, -(r + 1.6)),
+		pt + Vector2(r + 1.6, 0.0),
+		pt + Vector2(0.0, r + 1.6),
+		pt + Vector2(-(r + 1.6), 0.0),
+	])
+	var inner := PackedVector2Array([
+		pt + Vector2(0.0, -r),
+		pt + Vector2(r, 0.0),
+		pt + Vector2(0.0, r),
+		pt + Vector2(-r, 0.0),
+	])
+	_blip_layer.draw_colored_polygon(outer, Color(0.02, 0.04, 0.08, 0.92))
+	_blip_layer.draw_colored_polygon(inner, Color(0.24, 0.88, 1.0, 1.0))
+
+
+func _draw_heli_marker(pt: Vector2) -> void:
+	_blip_layer.draw_circle(pt, 6.8, Color(0.02, 0.04, 0.08, 0.90))
+	_blip_layer.draw_circle(pt, 5.2, Color(0.98, 0.72, 0.20, 1.0))
+	var d: float = 3.2
+	_blip_layer.draw_line(pt + Vector2(-d, -d), pt + Vector2(d, d), Color(0.08, 0.06, 0.02, 0.95), 1.6)
+	_blip_layer.draw_line(pt + Vector2(d, -d), pt + Vector2(-d, d), Color(0.08, 0.06, 0.02, 0.95), 1.6)
+
+
+func _draw_objective_pin(pt: Vector2) -> void:
+	var pulse: float = 0.5 + 0.5 * sin(_pulse_time * 5.2)
+	var ring_r: float = 7.5 + pulse * 7.5
+	var ring_a: float = lerpf(0.85, 0.14, pulse)
+	_blip_layer.draw_arc(pt, ring_r, 0.0, TAU, 24, Color(1.0, 0.36, 0.18, ring_a), 2.2)
+	_blip_layer.draw_circle(pt, 6.8, Color(0.04, 0.02, 0.02, 0.92))
+	_blip_layer.draw_circle(pt, 5.0, Color(1.0, 0.30, 0.16, 1.0))
+	_blip_layer.draw_circle(pt, 2.0, Color(1.0, 0.92, 0.82, 0.95))

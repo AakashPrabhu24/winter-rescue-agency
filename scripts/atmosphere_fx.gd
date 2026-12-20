@@ -40,6 +40,11 @@ var _glitch_target: float = 0.0
 var _glitch_current: float = 0.0
 var _impact_flash: float = 0.0
 var _elapsed: float = 0.0
+var _altitude_y: float = 0.0
+var _alt_factor: float = 0.0
+var _alt_external_timer: float = 0.0
+var _last_buffet_cam: Camera3D = null
+var _last_buffet_offset: Vector3 = Vector3.ZERO
 
 
 func setup(day_night: DayNightSystem, legacy_snow: GPUParticles3D = null) -> void:
@@ -75,6 +80,13 @@ func clear_weather() -> void:
 	_night_squall = false
 	_glitch_target = 0.0
 	_apply_mood_and_weather()
+
+
+func set_altitude(alt_y: float) -> void:
+	_altitude_y = alt_y
+	_alt_external_timer = 1.0
+	var raw_t: float = clampf((alt_y - 45.0) / (180.0 - 45.0), 0.0, 1.0)
+	_alt_factor = raw_t * raw_t * (3.0 - 2.0 * raw_t)
 
 
 func trigger_avalanche_dust(world_pos: Vector3) -> void:
@@ -364,12 +376,12 @@ func _apply_mood_and_weather() -> void:
 	var golden_w := clampf(1.0 - absf(t - 0.695) / 0.09, 0.0, 1.0)
 	var dawn_w := clampf(1.0 - absf(t - 0.255) / 0.06, 0.0, 1.0)
 	var warm_w := maxf(golden_w, dawn_w)
-	var w := _wind_strength
+	var w: float = _wind_strength + _alt_factor * 1.15
 
-	# Scale particle counts & wind velocities cleanly with mission storm level
+	# Scale particle counts & wind velocities cleanly with mission storm level + altitude
 	if _snow_mid:
-		_snow_mid.amount = clampi(int(round(190.0 * (0.75 + w * 0.65) * (1.35 if _blizzard else 1.0))), 160, 560)
-		var pm1 := _snow_mid.process_material as ParticleProcessMaterial
+		_snow_mid.amount = clampi(int(round(190.0 * (0.75 + w * 0.65) * (1.35 if _blizzard else 1.0))), 160, 640)
+		var pm1: ParticleProcessMaterial = _snow_mid.process_material as ParticleProcessMaterial
 		if pm1:
 			pm1.direction = Vector3(0.24 * w, -1.0, 0.09 * w).normalized()
 			pm1.initial_velocity_min = 3.5 + w * 2.4
@@ -377,16 +389,16 @@ func _apply_mood_and_weather() -> void:
 			pm1.turbulence_noise_strength = 1.4 + w * 1.1
 
 	if _snow_powder:
-		_snow_powder.amount = clampi(int(round(200.0 * (0.55 + w * 0.85) * (1.45 if _blizzard else 1.0))), 120, 620)
-		var pm2 := _snow_powder.process_material as ParticleProcessMaterial
+		_snow_powder.amount = clampi(int(round(200.0 * (0.55 + w * 0.85) * (1.45 if _blizzard else 1.0))), 120, 720)
+		var pm2: ParticleProcessMaterial = _snow_powder.process_material as ParticleProcessMaterial
 		if pm2:
 			pm2.direction = Vector3(0.65 * w, -0.72, 0.24 * w).normalized()
 			pm2.initial_velocity_min = 8.0 + w * 4.5
 			pm2.initial_velocity_max = 14.0 + w * 6.8
 
 	if _spindrift:
-		_spindrift.amount = clampi(int(round(32.0 * (0.75 + w * 0.65) * (1.5 if _blizzard else 1.0))), 24, 90)
-		var pm3 := _spindrift.process_material as ParticleProcessMaterial
+		_spindrift.amount = clampi(int(round(32.0 * (0.75 + w * 0.65) * (1.5 if _blizzard else 1.0))), 24, 96)
+		var pm3: ParticleProcessMaterial = _spindrift.process_material as ParticleProcessMaterial
 		if pm3:
 			pm3.initial_velocity_min = 2.8 + w * 2.6
 			pm3.initial_velocity_max = 6.5 + w * 4.2
@@ -394,11 +406,11 @@ func _apply_mood_and_weather() -> void:
 				lerpf(0.94, 0.36, nf),
 				lerpf(0.96, 0.44, nf),
 				lerpf(1.0, 0.60, nf),
-				clampf(0.18 + (w - 0.5) * 0.09 + (0.14 if _blizzard else 0.0), 0.14, 0.44)
+				clampf(0.18 + (w - 0.5) * 0.09 + (0.14 if _blizzard else 0.0), 0.14, 0.48)
 			))
 
-	# Tint motes & mist seamlessly to golden-hour / dusk / night / blizzard palette
-	var mist_col := Color(0.84, 0.90, 0.97, 0.20)
+	# Tint motes & mist seamlessly to golden-hour / dusk / night / blizzard / altitude palette
+	var mist_col: Color = Color(0.84, 0.90, 0.97, 0.20)
 	if warm_w > 0.05:
 		mist_col = mist_col.lerp(Color(0.98, 0.74, 0.54, 0.25), warm_w * 0.75)
 	if nf > 0.05:
@@ -407,28 +419,35 @@ func _apply_mood_and_weather() -> void:
 		mist_col = mist_col.lerp(Color(0.82, 0.88, 0.96, 0.38), 0.55)
 	if _night_squall:
 		mist_col = mist_col.lerp(Color(0.08, 0.12, 0.22, 0.34), 0.65)
+	if _alt_factor > 0.01:
+		mist_col = mist_col.lerp(Color(0.76, 0.86, 0.98, clampf(mist_col.a + 0.14, 0.0, 0.52)), _alt_factor * 0.55)
 
-	for sm in _mist_mats:
+	for sm: ShaderMaterial in _mist_mats:
 		sm.set_shader_parameter("mist_color", mist_col)
 
 	if _dust_motes_mat:
-		var mcol := Color(1.0, 0.94, 0.82, 0.46)
+		var mcol: Color = Color(1.0, 0.94, 0.82, 0.46)
 		if nf > 0.3:
 			mcol = mcol.lerp(Color(0.62, 0.80, 1.0, 0.42), nf)
+		if _alt_factor > 0.01:
+			mcol = mcol.lerp(Color(0.78, 0.90, 1.0, 0.52), _alt_factor * 0.5)
 		_dust_motes_mat.albedo_color = mcol
 
-	# Post-processing shader mood parameters
+	# Post-processing shader mood parameters (+ glacial cold grading at high altitude)
 	if _pp_mat:
-		var vig := 0.28 + nf * 0.14 + (0.16 if _blizzard else 0.0) + (0.18 if _night_squall else 0.0)
-		var frost := clampf(0.06 + (w - 0.6) * 0.22 + (0.36 if _blizzard else 0.0) + (0.18 if _night_squall else 0.0), 0.04, 0.78)
-		var wash_col := Color(0.76, 0.86, 1.0)
-		var wash_s := 0.03
+		var vig: float = 0.28 + nf * 0.14 + _alt_factor * 0.10 + (0.16 if _blizzard else 0.0) + (0.18 if _night_squall else 0.0)
+		var frost: float = clampf(0.06 + (w - 0.6) * 0.22 + _alt_factor * 0.24 + (0.36 if _blizzard else 0.0) + (0.18 if _night_squall else 0.0), 0.04, 0.84)
+		var wash_col: Color = Color(0.76, 0.86, 1.0)
+		var wash_s: float = 0.03
 		if warm_w > 0.05:
 			wash_col = Color(1.0, 0.66, 0.34)
 			wash_s = 0.03 + warm_w * 0.11
 		elif nf > 0.25:
 			wash_col = Color(0.28, 0.42, 0.78)
 			wash_s = 0.03 + nf * 0.05
+		if _alt_factor > 0.01:
+			wash_col = wash_col.lerp(Color(0.64, 0.82, 1.0), _alt_factor * 0.65)
+			wash_s = maxf(wash_s, 0.03 + _alt_factor * 0.09)
 		if _blizzard:
 			wash_col = wash_col.lerp(Color(0.84, 0.90, 0.98), 0.65)
 			wash_s = maxf(wash_s, 0.10)
@@ -444,15 +463,37 @@ func _apply_mood_and_weather() -> void:
 func _process(delta: float) -> void:
 	_elapsed += delta
 	# Anchor all camera-following atmospheric particle systems cleanly to active camera
-	var cam := get_viewport().get_camera_3d()
+	var cam: Camera3D = get_viewport().get_camera_3d()
+	if _last_buffet_cam and is_instance_valid(_last_buffet_cam):
+		_last_buffet_cam.h_offset -= _last_buffet_offset.x
+		_last_buffet_cam.v_offset -= _last_buffet_offset.y
+	_last_buffet_offset = Vector3.ZERO
+	_last_buffet_cam = null
+
 	if cam and _follow_rig:
 		_follow_rig.global_position = cam.global_position
+		if _alt_external_timer > 0.0:
+			_alt_external_timer -= delta
+		else:
+			_altitude_y = cam.global_position.y
+			var raw_t: float = clampf((_altitude_y - 45.0) / (180.0 - 45.0), 0.0, 1.0)
+			_alt_factor = raw_t * raw_t * (3.0 - 2.0 * raw_t)
+
+		# Subtle altitude-based camera wind buffeting (zero drift via h_offset/v_offset undo)
+		if _alt_factor > 0.04 or _blizzard:
+			var gust: float = (_alt_factor * 0.022 + (0.018 if _blizzard else 0.0))
+			var ox: float = (sin(_elapsed * 7.3) * 0.6 + sin(_elapsed * 13.7) * 0.4) * gust
+			var oy: float = (cos(_elapsed * 6.1) * 0.6 + sin(_elapsed * 11.9) * 0.4) * gust * 0.75
+			cam.h_offset += ox
+			cam.v_offset += oy
+			_last_buffet_offset = Vector3(ox, oy, 0.0)
+			_last_buffet_cam = cam
 
 	# Smoothly decay impact flash & animate glitch
 	_impact_flash = maxf(0.0, _impact_flash - delta * 0.55)
 	_glitch_current = move_toward(_glitch_current, _glitch_target, delta * 2.2)
 
-	# Refresh mood colors ~4x/sec so day/night transitions are silky-smooth & cheap
+	# Refresh mood colors ~4x/sec so day/night & altitude transitions are silky-smooth & cheap
 	if int(_elapsed * 4.0) != int((_elapsed - delta) * 4.0):
 		_apply_mood_and_weather()
 
@@ -460,5 +501,5 @@ func _process(delta: float) -> void:
 		_pp_mat.set_shader_parameter("time_sec", _elapsed)
 		_pp_mat.set_shader_parameter("impact_flash", _impact_flash)
 		_pp_mat.set_shader_parameter("glitch_strength", _glitch_current)
-	for sm in _mist_mats:
+	for sm: ShaderMaterial in _mist_mats:
 		sm.set_shader_parameter("time_sec", _elapsed)

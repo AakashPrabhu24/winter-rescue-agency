@@ -35,16 +35,20 @@ func populate(player: Node3D, day_night: DayNightSystem, world_root: Node = null
 	if world_root:
 		_fix_road_curb_barriers(world_root)
 		_remove_legacy_static_helicopters(world_root)
+		_remove_recon_drone(world_root)
 		_replace_all_legacy_world_vehicles(world_root)
+		_build_road_bordering(world_root)
+		if OS.has_feature("web"):
+			_apply_web_optimizations(world_root)
 
 	_build_road_paths()
-	_spawn_hq_interior_npcs()
+	# HQ interior is now populated by HQOfficeLife in world_buildings.gd (avoid duplicate NPCs)
 	_spawn_town_sidewalk_pedestrians()
 	_spawn_building_and_diner_npcs()
 	_spawn_dense_ai_traffic()
 
-	print("[WorldPopulation] Replaced %d legacy vehicles | %d ambient NPCs | %d physics AI traffic cars." % [
-		_replaced_vehicles, _pedestrians.size(), _traffic_cars.size()
+	print("[WorldPopulation] Replaced %d legacy vehicles | %d ambient NPCs | %d physics AI traffic cars (web=%s)." % [
+		_replaced_vehicles, _pedestrians.size(), _traffic_cars.size(), str(OS.has_feature("web"))
 	])
 
 
@@ -146,10 +150,368 @@ func _fix_road_curb_barriers(world_root: Node) -> void:
 	if rm_main > 0 or rm_east > 0:
 		print("[WorldPopulation] Highway guardrails cleaned: removed %d MainPass + %d EastRamp junction-blocking tris." % [rm_main, rm_east])
 
-	# Prevent faint low-res fence shadow diamonds near HQ helipad
+	# Upgrade blocky single-rail HQ_PerimeterFence into a detailed multi-rail steel security fence
 	var fence := world_root.find_child("HQ_PerimeterFence", true, false) as GeometryInstance3D
 	if fence:
-		fence.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_disable_node_recursive(fence)
+		_build_detailed_hq_fence()
+
+
+func _build_detailed_hq_fence() -> void:
+	# Replaces plain HQ_PerimeterFence with a crisp MultiMesh security fence:
+	# concrete base curb, charcoal H-posts with beveled caps, 3 horizontal steel rails,
+	# vertical security pickets every 0.45m, corner bollards & south driveway gate pillars.
+	if get_node_or_null("DetailedHQFence") != null:
+		return
+	var root := Node3D.new()
+	root.name = "DetailedHQFence"
+	add_child(root)
+
+	var base_y := 28.82
+	var x0 := -37.22
+	var x1 := 67.22
+	var z0 := -89.22
+	var z1 := -6.78
+	var gate_x0 := 4.0
+	var gate_x1 := 16.0
+
+	var segments: Array = [
+		[Vector3(x0, base_y, z0), Vector3(x1, base_y, z0)],      # North
+		[Vector3(x0, base_y, z0), Vector3(x0, base_y, z1)],      # West
+		[Vector3(x1, base_y, z0), Vector3(x1, base_y, z1)],      # East
+		[Vector3(x0, base_y, z1), Vector3(gate_x0, base_y, z1)], # South-West
+		[Vector3(gate_x1, base_y, z1), Vector3(x1, base_y, z1)], # South-East
+	]
+
+	var steel_mat := StandardMaterial3D.new()
+	steel_mat.albedo_color = Color(0.16, 0.18, 0.21)
+	steel_mat.metallic = 0.65
+	steel_mat.roughness = 0.42
+
+	var concrete_mat := StandardMaterial3D.new()
+	concrete_mat.albedo_color = Color(0.56, 0.57, 0.59)
+	concrete_mat.roughness = 0.88
+
+	var cap_mat := StandardMaterial3D.new()
+	cap_mat.albedo_color = Color(0.88, 0.62, 0.14)
+	cap_mat.roughness = 0.40
+	cap_mat.metallic = 0.25
+
+	var post_xf: Array[Transform3D] = []
+	var cap_xf: Array[Transform3D] = []
+	var picket_xf: Array[Transform3D] = []
+	var rail_xf: Array[Transform3D] = []
+	var curb_xf: Array[Transform3D] = []
+
+	for seg in segments:
+		var a: Vector3 = seg[0]
+		var b: Vector3 = seg[1]
+		var diff := b - a
+		var length := diff.length()
+		var dir := diff.normalized()
+		var yaw := atan2(dir.x, dir.z)
+		var basis_r := Basis(Vector3.UP, yaw)
+
+		# Continuous concrete curb plinth per segment
+		var mid := (a + b) * 0.5
+		curb_xf.append(Transform3D(basis_r.scaled(Vector3(0.32, 0.28, length)), mid + Vector3(0.0, 0.14, 0.0)))
+
+		# 3 horizontal rails (bottom, mid, top)
+		for ry in [0.42, 1.18, 1.98]:
+			rail_xf.append(Transform3D(basis_r.scaled(Vector3(0.07, 0.06, length)), mid + Vector3(0.0, ry, 0.0)))
+
+		# Heavy steel posts every ~3.8m + beveled yellow/steel caps
+		var n_posts := maxi(2, int(ceil(length / 3.8)) + 1)
+		for pi in range(n_posts):
+			var p := a.lerp(b, float(pi) / float(n_posts - 1))
+			post_xf.append(Transform3D(basis_r, p + Vector3(0.0, 1.12, 0.0)))
+			cap_xf.append(Transform3D(basis_r, p + Vector3(0.0, 2.27, 0.0)))
+
+		# Vertical security pickets every 0.48m
+		var n_pickets := int(floor(length / 0.48))
+		for ki in range(1, n_pickets):
+			var kp := a + dir * (float(ki) * 0.48)
+			picket_xf.append(Transform3D(basis_r, kp + Vector3(0.0, 1.22, 0.0)))
+
+	# Add crisp solid collision boxes along fence segments (leaving south driveway gate wide open)
+	var col_body := StaticBody3D.new()
+	col_body.name = "DetailedHQFence_Col"
+	col_body.collision_layer = 1
+	col_body.collision_mask = 0
+	root.add_child(col_body)
+	for seg in segments:
+		var a: Vector3 = seg[0]
+		var b: Vector3 = seg[1]
+		var diff := b - a
+		var length := diff.length()
+		var dir := diff.normalized()
+		var cs := CollisionShape3D.new()
+		var bx := BoxShape3D.new()
+		bx.size = Vector3(0.36, 2.35, length)
+		cs.shape = bx
+		cs.transform = Transform3D(Basis(Vector3.UP, atan2(dir.x, dir.z)), (a + b) * 0.5 + Vector3(0.0, 1.18, 0.0))
+		col_body.add_child(cs)
+
+	# Build lightweight MultiMesh instances (only 5 draw calls for entire compound!)
+	_add_fence_mm(root, "Curbs", _make_box_mesh(Vector3(1.0, 1.0, 1.0), concrete_mat), curb_xf)
+	_add_fence_mm(root, "Rails", _make_box_mesh(Vector3(1.0, 1.0, 1.0), steel_mat), rail_xf)
+	_add_fence_mm(root, "Posts", _make_box_mesh(Vector3(0.14, 2.24, 0.14), steel_mat), post_xf)
+	_add_fence_mm(root, "PostCaps", _make_box_mesh(Vector3(0.19, 0.08, 0.19), cap_mat), cap_xf)
+	_add_fence_mm(root, "Pickets", _make_box_mesh(Vector3(0.032, 1.82, 0.032), steel_mat), picket_xf)
+
+	# Tall masonry & steel gate pillars flanking the 12m south driveway entrance
+	for gx in [gate_x0, gate_x1]:
+		var pil := MeshInstance3D.new()
+		pil.mesh = _make_box_mesh(Vector3(0.72, 2.85, 0.72), concrete_mat)
+		pil.position = Vector3(gx, base_y + 1.425, z1)
+		root.add_child(pil)
+		var gcap := MeshInstance3D.new()
+		gcap.mesh = _make_box_mesh(Vector3(0.86, 0.14, 0.86), cap_mat)
+		gcap.position = Vector3(gx, base_y + 2.92, z1)
+		root.add_child(gcap)
+
+	print("[WorldPopulation] Built detailed HQ security fence: %d posts, %d pickets, 3 rails, curb plinths & gate pillars." % [post_xf.size(), picket_xf.size()])
+
+
+func _make_box_mesh(sz: Vector3, mat: Material) -> BoxMesh:
+	var bm := BoxMesh.new()
+	bm.size = sz
+	bm.material = mat
+	return bm
+
+
+func _add_fence_mm(parent: Node, nm: String, mesh: Mesh, xforms: Array[Transform3D]) -> void:
+	if xforms.is_empty():
+		return
+	var is_web: bool = OS.has_feature("web")
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = xforms.size()
+	for i in range(xforms.size()):
+		mm.set_instance_transform(i, xforms[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = nm
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if is_web else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	mmi.visibility_range_end = 140.0 if is_web else 280.0
+	parent.add_child(mmi)
+
+
+func _build_road_bordering(world_root: Node) -> void:
+	# Lightweight MultiMeshInstance3D snow-dusted outer road curbs, orange/black alpine
+	# snow poles, and steel cliff guardrails strictly along outer road edges —
+	# NEVER blocking intersections, driveways, or AI traffic loops.
+	if get_node_or_null("RoadBordering") != null:
+		return
+	var root := Node3D.new()
+	root.name = "RoadBordering"
+	add_child(root)
+
+	var is_web: bool = OS.has_feature("web")
+
+	var curb_mat := StandardMaterial3D.new()
+	curb_mat.albedo_color = Color(0.76, 0.80, 0.85)
+	curb_mat.roughness = 0.82
+
+	var snow_cap_mat := StandardMaterial3D.new()
+	snow_cap_mat.albedo_color = Color(0.92, 0.95, 0.99)
+	snow_cap_mat.roughness = 0.72
+
+	var pole_orange_mat := StandardMaterial3D.new()
+	pole_orange_mat.albedo_color = Color(0.96, 0.42, 0.08)
+	pole_orange_mat.roughness = 0.35
+
+	var pole_black_mat := StandardMaterial3D.new()
+	pole_black_mat.albedo_color = Color(0.11, 0.12, 0.14)
+	pole_black_mat.roughness = 0.48
+
+	var rail_steel_mat := StandardMaterial3D.new()
+	rail_steel_mat.albedo_color = Color(0.46, 0.50, 0.56)
+	rail_steel_mat.metallic = 0.72
+	rail_steel_mat.roughness = 0.38
+
+	var curb_xforms: Array[Transform3D] = []
+	var snow_cap_xforms: Array[Transform3D] = []
+	var pole_shaft_xforms: Array[Transform3D] = []
+	var pole_band_xforms: Array[Transform3D] = []
+	var rail_post_xforms: Array[Transform3D] = []
+	var rail_beam_xforms: Array[Transform3D] = []
+
+	# 1. Town outer perimeter snow-dusted curbs & snow poles along H1/H4 and V1/V4 outer edges
+	var outer_half_w: float = 5.45
+	var seg_len: float = 12.0
+	var h_outer: Array[float] = [H_STREETS[0], H_STREETS[3]]
+	for hi in range(h_outer.size()):
+		var hz: float = h_outer[hi]
+		var out_sign: float = -1.0 if hi == 0 else 1.0
+		var x: float = 78.0
+		while x < 482.0:
+			var cx: float = x + seg_len * 0.5
+			var cz: float = hz + out_sign * outer_half_w
+			# Strictly keep clear of all V_STREETS intersections (+-8.5m)
+			var clear: bool = true
+			for vx in V_STREETS:
+				if absf(cx - float(vx)) < 8.5 or absf(x - float(vx)) < 7.5 or absf((x + seg_len) - float(vx)) < 7.5:
+					clear = false
+					break
+			if clear:
+				var gy: float = _snap_y_short(Vector3(cx, TOWN_Y, cz))
+				var bx := Basis.IDENTITY.scaled(Vector3(seg_len - 0.35, 0.24, 0.34))
+				curb_xforms.append(Transform3D(bx, Vector3(cx, gy + 0.11, cz)))
+				var sx := Basis.IDENTITY.scaled(Vector3(seg_len - 0.5, 0.08, 0.30))
+				snow_cap_xforms.append(Transform3D(sx, Vector3(cx, gy + 0.25, cz)))
+				if int(round(cx / seg_len)) % 2 == 0:
+					pole_shaft_xforms.append(Transform3D(Basis.IDENTITY, Vector3(cx, gy + 0.72, cz + out_sign * 0.32)))
+					pole_band_xforms.append(Transform3D(Basis.IDENTITY, Vector3(cx, gy + 1.06, cz + out_sign * 0.32)))
+			x += seg_len
+
+	var v_outer: Array[float] = [V_STREETS[0], V_STREETS[3]]
+	for vi in range(v_outer.size()):
+		var vx_c: float = v_outer[vi]
+		var out_sign: float = -1.0 if vi == 0 else 1.0
+		var z: float = 300.0
+		while z < 656.0:
+			var cz: float = z + seg_len * 0.5
+			var cx: float = vx_c + out_sign * outer_half_w
+			var clear: bool = true
+			for hz in H_STREETS:
+				if absf(cz - float(hz)) < 8.5 or absf(z - float(hz)) < 7.5 or absf((z + seg_len) - float(hz)) < 7.5:
+					clear = false
+					break
+			if clear:
+				var gy: float = _snap_y_short(Vector3(cx, TOWN_Y, cz))
+				var basis_r := Basis(Vector3.UP, PI * 0.5)
+				curb_xforms.append(Transform3D(basis_r.scaled(Vector3(seg_len - 0.35, 0.24, 0.34)), Vector3(cx, gy + 0.11, cz)))
+				snow_cap_xforms.append(Transform3D(basis_r.scaled(Vector3(seg_len - 0.5, 0.08, 0.30)), Vector3(cx, gy + 0.25, cz)))
+				if int(round(cz / seg_len)) % 2 == 0:
+					pole_shaft_xforms.append(Transform3D(Basis.IDENTITY, Vector3(cx + out_sign * 0.32, gy + 0.72, cz)))
+					pole_band_xforms.append(Transform3D(Basis.IDENTITY, Vector3(cx + out_sign * 0.32, gy + 1.06, cz)))
+			z += seg_len
+
+	# 2. Highway_MainPass & Highway_EastRamp alpine snow poles + steel cliff guardrails
+	var hwy_main := world_root.find_child("Highway_MainPass", true, false) as MeshInstance3D
+	var hwy_east := world_root.find_child("Highway_EastRamp", true, false) as MeshInstance3D
+	var hq_road := world_root.find_child("Road_HQ_To_Highway", true, false) as MeshInstance3D
+
+	var main_cells: Dictionary = _build_road_height_cells(hwy_main, 6.0)
+	var east_cells: Dictionary = _build_road_height_cells(hwy_east, 6.0)
+	var hq_cells: Dictionary = _build_road_height_cells(hq_road, 6.0)
+
+	var hwy_polylines: Array[Array] = [
+		[
+			Vector2(-480.0, -295.0),
+			Vector2(-310.0, -190.0),
+			Vector2(-130.0, -65.0),
+			Vector2(-25.0, 25.0),
+			Vector2(35.0, 82.0),
+			Vector2(66.0, 180.0),
+		],
+		[
+			Vector2(56.0, 88.0),
+			Vector2(145.0, 102.0),
+			Vector2(275.0, 118.0),
+			Vector2(415.0, 145.0),
+			Vector2(540.0, 200.0),
+			Vector2(616.0, 286.0),
+		],
+	]
+
+	var step_hwy: float = 16.0 if is_web else 11.0
+	for p_idx in range(hwy_polylines.size()):
+		var poly: Array = hwy_polylines[p_idx]
+		var other_cells: Array = [east_cells, hq_cells] if p_idx == 0 else [main_cells, hq_cells]
+		for si in range(poly.size() - 1):
+			var a2: Vector2 = poly[si]
+			var b2: Vector2 = poly[si + 1]
+			var diff2: Vector2 = b2 - a2
+			var slen: float = diff2.length()
+			if slen < 2.0:
+				continue
+			var dir2: Vector2 = diff2 / slen
+			var nrm2: Vector2 = Vector2(-dir2.y, dir2.x)
+			var yaw: float = atan2(dir2.x, dir2.y)
+			var basis_r := Basis(Vector3.UP, yaw)
+			var steps: int = maxi(1, int(floor(slen / step_hwy)))
+			for k in range(steps):
+				var u: float = (float(k) + 0.5) / float(steps)
+				var mid2: Vector2 = a2.lerp(b2, u)
+				var ctr_y: float = _snap_y(Vector3(mid2.x, 22.0, mid2.y))
+				if _pt_on_any_road(Vector3(mid2.x, ctr_y, mid2.y), other_cells, 6.0):
+					continue
+				# Skip HQ south gate / driveway opening
+				if mid2.x > -2.0 and mid2.x < 24.0 and mid2.y > -20.0 and mid2.y < 12.0:
+					continue
+				for side in [-1.0, 1.0]:
+					var e2: Vector2 = mid2 + nrm2 * (6.2 * float(side))
+					var ey: float = _snap_y(Vector3(e2.x, ctr_y, e2.y))
+					# Skip if this shoulder merges into another road
+					if _pt_on_any_road(Vector3(e2.x, ey, e2.y), other_cells, 6.0):
+						continue
+					# Alpine orange/black snow pole along every outer shoulder sample
+					pole_shaft_xforms.append(Transform3D(Basis.IDENTITY, Vector3(e2.x, ey + 0.72, e2.y)))
+					pole_band_xforms.append(Transform3D(Basis.IDENTITY, Vector3(e2.x, ey + 1.08, e2.y)))
+					# Steel cliff guardrail on steep drop-off side (> 1.4m drop 3.5m outboard)
+					var out2: Vector2 = e2 + nrm2 * (3.5 * float(side))
+					var out_y: float = _snap_y(Vector3(out2.x, ey, out2.y))
+					if ey - out_y > 1.4:
+						rail_post_xforms.append(Transform3D(basis_r, Vector3(e2.x, ey + 0.42, e2.y)))
+						var beam_len: float = minf(step_hwy * 0.96, slen / float(steps))
+						rail_beam_xforms.append(Transform3D(basis_r.scaled(Vector3(0.08, 0.24, beam_len)), Vector3(e2.x, ey + 0.68, e2.y)))
+
+	var curb_vis: float = 120.0 if is_web else 240.0
+	var pole_vis: float = 110.0 if is_web else 220.0
+	var rail_vis: float = 150.0 if is_web else 320.0
+
+	_add_border_mm(root, "OuterSnowCurbs", _make_box_mesh(Vector3(1.0, 1.0, 1.0), curb_mat), curb_xforms, curb_vis)
+	_add_border_mm(root, "OuterCurbSnowCaps", _make_box_mesh(Vector3(1.0, 1.0, 1.0), snow_cap_mat), snow_cap_xforms, curb_vis)
+	_add_border_mm(root, "AlpineSnowPoles_Orange", _make_box_mesh(Vector3(0.085, 1.44, 0.085), pole_orange_mat), pole_shaft_xforms, pole_vis)
+	_add_border_mm(root, "AlpineSnowPoles_BlackBand", _make_box_mesh(Vector3(0.095, 0.22, 0.095), pole_black_mat), pole_band_xforms, pole_vis)
+	_add_border_mm(root, "CliffGuardrailPosts", _make_box_mesh(Vector3(0.11, 0.84, 0.11), rail_steel_mat), rail_post_xforms, rail_vis)
+	_add_border_mm(root, "CliffGuardrailBeams", _make_box_mesh(Vector3(1.0, 1.0, 1.0), rail_steel_mat), rail_beam_xforms, rail_vis)
+
+	print("[WorldPopulation] Built clean road bordering: %d curbs, %d snow poles, %d cliff rail segments." % [
+		curb_xforms.size(), pole_shaft_xforms.size(), rail_beam_xforms.size()
+	])
+
+
+func _add_border_mm(parent: Node, nm: String, mesh: Mesh, xforms: Array[Transform3D], vis_end: float) -> void:
+	if xforms.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = xforms.size()
+	for i in range(xforms.size()):
+		mm.set_instance_transform(i, xforms[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = nm
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visibility_range_end = vis_end
+	parent.add_child(mmi)
+
+
+func _apply_web_optimizations(world_root: Node) -> void:
+	# Disable real-time shadows on minor lights and cap visibility_range_end on small props for smooth WebGL FPS.
+	var lights_fixed: int = 0
+	for n in world_root.find_children("*", "Light3D", true, false):
+		if n is DirectionalLight3D:
+			continue
+		var lt := n as Light3D
+		if lt.shadow_enabled:
+			lt.shadow_enabled = false
+			lights_fixed += 1
+
+	var props_culled: int = 0
+	for n in world_root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		var mn: String = String(mi.name).to_lower()
+		if "prop" in mn or "pole" in mn or "lamp" in mn or "bench" in mn or "barrel" in mn or "crate" in mn or "sign" in mn or "bush" in mn or "rock" in mn:
+			mi.visibility_range_end = 110.0
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			props_culled += 1
+	print("[WorldPopulation] WebGL optimizations applied: disabled shadows on %d minor lights, culled %d small props." % [lights_fixed, props_culled])
 
 
 func _build_road_height_cells(mi: MeshInstance3D, cell := 6.0) -> Dictionary:
@@ -269,6 +631,18 @@ func _is_curb_in_lane(ctr: Vector3) -> bool:
 			if absf(ctr.x - vx) < 4.85:
 				return true
 	return false
+
+
+func _remove_recon_drone(world_root: Node) -> void:
+	# Hide & disable collision on the hovering ReconDrone body and all 4 rotors
+	var removed := 0
+	for n in world_root.find_children("*", "Node3D", true, false):
+		var nl := String(n.name).to_lower()
+		if "recondrone" in nl:
+			_disable_node_recursive(n)
+			removed += 1
+	if removed > 0:
+		print("[WorldPopulation] Removed %d ReconDrone nodes." % removed)
 
 
 func _remove_legacy_static_helicopters(world_root: Node) -> void:
@@ -535,10 +909,13 @@ func _spawn_hq_interior_npcs() -> void:
 func _spawn_town_sidewalk_pedestrians() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 202612
+	var npc_cap: int = 15 if OS.has_feature("web") else 999
 
 	for i in range(H_STREETS.size()):
 		var hz: float = H_STREETS[i]
 		for side in [-1.0, 1.0]:
+			if _pedestrians.size() >= npc_cap:
+				return
 			var z_walk: float = hz + float(side) * 6.4
 			var x_start := 92.0 + rng.randf_range(0.0, 40.0)
 			var x_end := 468.0 - rng.randf_range(0.0, 40.0)
@@ -549,6 +926,8 @@ func _spawn_town_sidewalk_pedestrians() -> void:
 	for i in range(V_STREETS.size()):
 		var vx: float = V_STREETS[i]
 		for side in [-1.0, 1.0]:
+			if _pedestrians.size() >= npc_cap:
+				return
 			var x_walk: float = vx + float(side) * 6.4
 			var z_start := 308.0 + rng.randf_range(0.0, 28.0)
 			var z_end := 648.0 - rng.randf_range(0.0, 28.0)
@@ -556,16 +935,21 @@ func _spawn_town_sidewalk_pedestrians() -> void:
 			var p1 := Vector3(x_walk, _snap_y(Vector3(x_walk, TOWN_Y, z_end)), z_end)
 			_make_walker(p0, PackedVector3Array([p0, p1]), rng.randf_range(1.25, 1.90), CIVILIAN_MODELS[rng.randi() % CIVILIAN_MODELS.size()])
 
-	var hq_p0 := Vector3(-12.0, _snap_y(Vector3(-12.0, 29.0, -44.0)), -44.0)
-	var hq_p1 := Vector3(28.0, _snap_y(Vector3(28.0, 29.0, -44.0)), -44.0)
-	_make_walker(hq_p0, PackedVector3Array([hq_p0, hq_p1]), 1.35, "res://assets/models/characters/Worker.glb")
+	if _pedestrians.size() < npc_cap:
+		var hq_p0 := Vector3(-12.0, _snap_y(Vector3(-12.0, 29.0, -44.0)), -44.0)
+		var hq_p1 := Vector3(28.0, _snap_y(Vector3(28.0, 29.0, -44.0)), -44.0)
+		_make_walker(hq_p0, PackedVector3Array([hq_p0, hq_p1]), 1.35, "res://assets/models/characters/Worker.glb")
 
-	var hq_p2 := Vector3(-18.0, _snap_y(Vector3(-18.0, 29.0, -56.0)), -56.0)
-	var hq_p3 := Vector3(4.0, _snap_y(Vector3(4.0, 29.0, -56.0)), -56.0)
-	_make_walker(hq_p2, PackedVector3Array([hq_p2, hq_p3]), 1.25, "res://assets/models/characters/Casual Character.glb")
+	if _pedestrians.size() < npc_cap:
+		var hq_p2 := Vector3(-18.0, _snap_y(Vector3(-18.0, 29.0, -56.0)), -56.0)
+		var hq_p3 := Vector3(4.0, _snap_y(Vector3(4.0, 29.0, -56.0)), -56.0)
+		_make_walker(hq_p2, PackedVector3Array([hq_p2, hq_p3]), 1.25, "res://assets/models/characters/Casual Character.glb")
 
 
 func _spawn_building_and_diner_npcs() -> void:
+	var npc_cap: int = 15 if OS.has_feature("web") else 999
+	if _pedestrians.size() >= npc_cap:
+		return
 	if not FileAccess.file_exists("res://data/building_replacements.json"):
 		return
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/building_replacements.json"))
@@ -577,7 +961,7 @@ func _spawn_building_and_diner_npcs() -> void:
 
 	var placed := 0
 	for item_v in placements:
-		if placed >= 18:
+		if placed >= 18 or _pedestrians.size() >= npc_cap:
 			break
 		if typeof(item_v) != TYPE_DICTIONARY:
 			continue
@@ -616,9 +1000,11 @@ func _make_walker(start_pos: Vector3, wps: PackedVector3Array, spd: float, model
 
 
 func _spawn_dense_ai_traffic() -> void:
-	# 28 real physics-based VehicleBody3D cars spread evenly across all 6 distinct road loops!
+	# Desktop: 28 real physics-based VehicleBody3D cars across 6 distinct road loops.
+	# WebGL: capped to 12 cars (2 per loop) for smooth browser FPS.
 	var loops := _get_traffic_loops()
-	var counts := [6, 6, 4, 4, 4, 4]
+	var is_web: bool = OS.has_feature("web")
+	var counts: Array = [2, 2, 2, 2, 2, 2] if is_web else [6, 6, 4, 4, 4, 4]
 	var variants := CarPackFactory.VARIANT_KEYS
 	var global_idx := 0
 

@@ -13,6 +13,9 @@
       "sector": "Pine Valley",
       "reward_inr": 15000,
       "victim_name": "Rohan",
+      "avalanche_site": true,
+      "recommended_tools": ["spade", "pickaxe", "crowbar"],
+      "call_transcript": "HQ, please respond! This is Rohan below the lower Pine Valley trail — a sudden snow slide just buried my pack and pinned my legs! Bring a spade and a pickaxe, my battery is at 5%!",
       "summary": "Lost trekker with 5% phone battery sheltering below the lower pine trail as dusk falls.",
       "contract_seed_coords_xz": [
         52,
@@ -92,6 +95,9 @@
       "sector": "Pine Valley",
       "reward_inr": 15500,
       "victim_name": "Meera",
+      "avalanche_site": true,
+      "recommended_tools": ["spade", "sledge_hammer", "pickaxe"],
+      "call_transcript": "Mayday! Meera at Frostbite Camp, Pine Valley timberline! A slab avalanche crushed our tent and packed ice slabs across my leg — I can't dig myself out!",
       "summary": "Injured camper pinned outside a snow-collapsed tent near the upper edge of the pine forest.",
       "contract_seed_coords_xz": [
         68,
@@ -174,6 +180,9 @@
       "sector": "North Ridge",
       "reward_inr": 16500,
       "victim_name": "Kabir",
+      "avalanche_site": true,
+      "recommended_tools": ["spade", "pickaxe", "sledge_hammer"],
+      "call_transcript": "Dispatch! Kabir here on the North Ridge switchback — the slope just gave way and knocked me into a drift with ice chunks locking my ankle down! Wind is screaming!",
       "summary": "Hiker with a fractured ankle who slipped off the steep North Ridge switchback in picking wind.",
       "contract_seed_coords_xz": [
         -32,
@@ -236,6 +245,9 @@
       "sector": "North Ridge",
       "reward_inr": 17500,
       "victim_name": "Ananya",
+      "avalanche_site": true,
+      "recommended_tools": ["spade", "pickaxe", "crowbar"],
+      "call_transcript": "Help! Ananya calling from North Ridge — the overhang cracked and a massive wall of snow rolled right over my shelter boulder! I can barely breathe under this ice crust!",
       "summary": "Mountain photographer pinned behind a huge rock as fresh avalanche snow slides overhead.",
       "contract_seed_coords_xz": [
         -48,
@@ -303,6 +315,9 @@
       "sector": "Frozen Lake",
       "reward_inr": 16000,
       "victim_name": "Devendra",
+      "avalanche_site": true,
+      "recommended_tools": ["spade", "pickaxe", "crowbar"],
+      "call_transcript": "Rescue HQ, this is Devendra by the south shore of Frozen Lake! Bank snow sheared off onto my gear and froze solid around my boots. Please hurry before dusk!",
       "summary": "Stranded fisherman trapped right beside cracking ice at the edge of the frozen lake at dusk.",
       "contract_seed_coords_xz": [
         -55,
@@ -351,6 +366,9 @@
       "sector": "Frozen Lake",
       "reward_inr": 17500,
       "victim_name": "Tenzing",
+      "avalanche_site": true,
+      "recommended_tools": ["spade", "sledge_hammer", "pickaxe"],
+      "call_transcript": "This is Tenzing on the western bank of Frozen Lake. A wind-slab avalanche buried my sled and froze thick blocks over my shoulder — visibility is near zero!",
       "summary": "Village delivery rider isolated on the far western bank of the frozen lake in thick fog.",
       "contract_seed_coords_xz": [
         -72,
@@ -399,6 +417,9 @@
       "sector": "East Pass",
       "reward_inr": 18000,
       "victim_name": "Vikram",
+      "avalanche_site": true,
+      "recommended_tools": ["spade", "crowbar", "sledge_hammer"],
+      "call_transcript": "East Pass relay station calling! Vikram here — power died and an avalanche drifted solid snow and ice across the doorway. I need a spade and crowbar or sledge to break out!",
       "summary": "Telecom engineer stranded at a freezing hilltop relay tower after power loss and snow drifted across the door.",
       "contract_seed_coords_xz": [
         50,
@@ -447,6 +468,9 @@
       "sector": "East Pass",
       "reward_inr": 18500,
       "victim_name": "Dr. Naina",
+      "avalanche_site": true,
+      "recommended_tools": ["spade", "crowbar", "pickaxe"],
+      "call_transcript": "Emergency! Dr. Naina off the East Pass hairpin turn! A slide pushed our medical van into a deep snowbank and jammed the doors in solid ice — heater is dead!",
       "summary": "Rural medical van slid off the icy East Pass hairpin bend into a deep snowbank with zero heating.",
       "contract_seed_coords_xz": [
         64,
@@ -495,6 +519,9 @@
       "sector": "North Ridge",
       "reward_inr": 19500,
       "victim_name": "Arjun",
+      "avalanche_site": true,
+      "recommended_tools": ["spade", "pickaxe", "sledge_hammer"],
+      "call_transcript": "HQ, Arjun at the North Ridge research bunker! Heavy avalanche sealed our timber hatch beneath compacted snow and glacier ice. Air is thinning — send chopper immediately!",
       "summary": "Geologist trapped inside a half-buried wooden research bunker leaking warm heat through snow.",
       "contract_seed_coords_xz": [
         -62,
@@ -543,6 +570,9 @@
       "sector": "East Pass",
       "reward_inr": 21000,
       "victim_name": "Harsh",
+      "avalanche_site": true,
+      "recommended_tools": ["spade", "sledge_hammer", "pickaxe", "crowbar"],
+      "call_transcript": "MAYDAY MAYDAY! Harsh on upper East Pass ridge — full blizzard slab swept across my supply truck! Deep snow and boulder ice pinning the cab shut!",
       "summary": "Supply-truck driver stranded with a frozen engine at the farthest, highest East Pass ridge in a fierce storm.",
       "contract_seed_coords_xz": [
         76,

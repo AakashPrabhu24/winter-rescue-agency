@@ -2,19 +2,30 @@ class_name ItemController
 extends Node3D
 
 ## Modular equipable tool/weapon controller for ALL 30 Weapons Pack 002 items.
-## Handles 9-slot hotbar (1-9 / scroll wheel), procedural 1st-person viewmodel animations,
-## pickup/drop/charged-throw with parabolic arc, truck-bed placement, tailgate toggle,
-## firearms (ADS, Sniper scope overlay, ammo/reload, muzzle flash, impact sparks),
-## shields (RMB block / LMB bash), Gasoline Bomb fire throws, and Wrench pickup repair.
+## Features:
+## - Explicit State Machine (IDLE, EQUIPPING, USING, BLOCKING, RELOADING, THROWING)
+## - Normalized FP (Viewmodel) & TP (BoneAttachment3D Wrist.R/Wrist.L) grips
+## - Bug-free drop/throw with forward clearance raycast & 0.35s player collision exemption
+## - Category-specific 1st- and 3rd-person procedural animations + hit-stop + chainsaw rev
+## - Emits `item_used(item_id, action, hit_pos, hit_collider)` for MissionManager hooks
+
+signal item_used(item_id: String, action: String, hit_pos: Vector3, hit_collider: Node)
 
 const ItemCatalogScript := preload("res://scripts/item_catalog.gd")
 const PickupableItemScript := preload("res://scripts/pickupable_item.gd")
 const UITheme := preload("res://scripts/ui_theme.gd")
 
-const MAX_SLOTS := 9
+enum State { IDLE, EQUIPPING, USING, BLOCKING, RELOADING, THROWING }
+
+const MAX_SLOTS: int = 9
+const EQUIP_DURATION: float = 0.18
+const HIT_STOP_DURATION: float = 0.045
+const DROP_CLEARANCE_DIST: float = 1.15
+const COLLISION_EXEMPT_TIME: float = 0.35
 
 var hotbar: Array[String] = ["axe", "wrench", "revolver", "shotgun", "sniper", "police_shield", "gasoline_bomb", "spade", "crowbar"]
 var active_slot: int = 0
+var state: State = State.IDLE
 var mag_ammo: Dictionary = {}
 var reserve_ammo: Dictionary = {"pistol": 60, "shotgun": 24, "sniper": 15}
 
@@ -24,12 +35,24 @@ var _world_parent: Node
 
 var _vm_pivot: Node3D
 var _vm_model: Node3D
+var _tp_skeleton: Skeleton3D
+var _tp_attach_r: BoneAttachment3D
+var _tp_attach_l: BoneAttachment3D
+var _tp_model: Node3D
 var _muzzle_light: OmniLight3D
 var _arc_mesh: MeshInstance3D
 
-# Animation state
+# Visibility / Vehicle / Perspective overrides
+var _hidden_for_vehicle: bool = false
+var _force_third_person: bool = false
+var _has_perspective_override: bool = false
+
+# Animation & State timers
+var _equip_timer: float = 0.0
 var _equip_t: float = 1.0
 var _swing_t: float = 0.0
+var _swing_speed: float = 3.8
+var _hit_stop_timer: float = 0.0
 var _recoil_t: float = 0.0
 var _ads_blend: float = 0.0
 var _block_blend: float = 0.0
@@ -40,6 +63,10 @@ var _bob_phase: float = 0.0
 var _elapsed: float = 0.0
 var _is_reloading: bool = false
 var _reload_timer: float = 0.0
+var _rev_timer: float = 0.0
+var _saw_active: bool = false
+var _sway_offset: Vector2 = Vector2.ZERO
+var _muzzle_flash_timer: float = 0.0
 
 var _focused_item: Node = null
 var _near_bed: bool = false
@@ -64,12 +91,12 @@ func setup(player: CharacterBody3D, car: Node, world_parent: Node) -> void:
 	_world_parent = world_parent
 
 	# Pre-fill magazines for all firearms
-	for d in ItemCatalogScript.ITEMS:
+	for d: Dictionary in ItemCatalogScript.ITEMS:
 		if int(d.get("cat", 0)) == ItemCatalogScript.Category.FIREARM:
 			mag_ammo[String(d["id"])] = int(d.get("mag", 6))
 
 	# Attach 1st-person viewmodel pivot right to the player's FirstPersonCamera
-	var fp_cam := _player.get_node_or_null("CameraPivot/FirstPersonCamera") as Camera3D
+	var fp_cam: Camera3D = _player.get_node_or_null("CameraPivot/FirstPersonCamera") as Camera3D
 	_vm_pivot = Node3D.new()
 	_vm_pivot.name = "ItemViewmodelPivot"
 	if fp_cam:
@@ -92,17 +119,197 @@ func setup(player: CharacterBody3D, car: Node, world_parent: Node) -> void:
 	_arc_mesh.visible = false
 	add_child(_arc_mesh)
 
+	_ensure_tp_attachments()
 	_build_hud()
 	_equip_slot(0)
 	print("[ItemController] Armed 9-slot hotbar with all 30 Weapons Pack 002 items supported.")
 
+
+# --- Public API (Lead / Track 2 / Track 3 Integration Hooks) ---
+
+func get_state() -> State:
+	return state
+
+
+func get_active_item_id() -> String:
+	if active_slot < 0 or active_slot >= hotbar.size():
+		return ""
+	return hotbar[active_slot]
+
+
+func get_active_item_action() -> String:
+	var id: String = get_active_item_id()
+	if id == "":
+		return ""
+	var spec: Dictionary = ItemCatalogScript.get_item(id)
+	if spec.is_empty():
+		return ""
+	var act: String = String(spec.get("action", ""))
+	if act != "":
+		return act
+	match int(spec.get("cat", -1)):
+		ItemCatalogScript.Category.FIREARM:
+			return "shoot"
+		ItemCatalogScript.Category.SHIELD:
+			return "bash"
+		ItemCatalogScript.Category.THROWABLE:
+			return "throw_fire"
+		_:
+			return ""
+
+
+func add_item_to_hotbar(item_id: String) -> bool:
+	var spec: Dictionary = ItemCatalogScript.get_item(item_id)
+	if spec.is_empty():
+		return false
+	# Handle ammo packs directly
+	if int(spec.get("cat", 0)) == ItemCatalogScript.Category.AMMO:
+		var atype: String = String(spec.get("ammo", "pistol"))
+		var grant: int = int(spec.get("grant", 12))
+		reserve_ammo[atype] = int(reserve_ammo.get(atype, 0)) + grant
+		_show_toast("+%d %s Ammo" % [grant, atype.to_upper()])
+		_refresh_hotbar_ui()
+		return true
+
+	# Place into active slot if empty, otherwise first empty slot
+	if hotbar[active_slot] == "":
+		hotbar[active_slot] = item_id
+		_equip_slot(active_slot)
+		_show_toast("Added %s" % String(spec.get("name", item_id)))
+		return true
+	for i: int in range(MAX_SLOTS):
+		if hotbar[i] == "":
+			hotbar[i] = item_id
+			_equip_slot(i)
+			_show_toast("Added %s" % String(spec.get("name", item_id)))
+			return true
+	return false
+
+
+func remove_active_item() -> String:
+	var id: String = get_active_item_id()
+	if id == "":
+		return ""
+	hotbar[active_slot] = ""
+	_equip_slot(active_slot)
+	return id
+
+
+func set_hidden_for_vehicle(hidden: bool) -> void:
+	_hidden_for_vehicle = hidden
+	if hidden:
+		_charging_throw = false
+		_is_reloading = false
+		_saw_active = false
+		_ads_blend = 0.0
+		_block_blend = 0.0
+		_muzzle_flash_timer = 0.0
+		if _muzzle_light:
+			_muzzle_light.visible = false
+		if _arc_mesh:
+			_arc_mesh.visible = false
+		if _scope_overlay:
+			_scope_overlay.visible = false
+		if _hud:
+			_hud.visible = false
+		if _vm_pivot:
+			_vm_pivot.visible = false
+		if is_instance_valid(_tp_model):
+			_tp_model.visible = false
+		state = State.IDLE
+	else:
+		_update_visibility()
+
+
+func refresh_perspective(is_third_person: bool) -> void:
+	_has_perspective_override = true
+	_force_third_person = is_third_person
+	_update_visibility()
+
+
+func _is_third_person_active() -> bool:
+	if _has_perspective_override:
+		return _force_third_person
+	if is_instance_valid(_player) and _player.has_method("is_third_person"):
+		return bool(_player.is_third_person())
+	return false
+
+
+func _update_visibility() -> void:
+	var on_foot: bool = _is_player_on_foot() and not _hidden_for_vehicle
+	var is_tp: bool = _is_third_person_active()
+	var is_fp: bool = on_foot and not is_tp
+	if _hud:
+		_hud.visible = on_foot
+	if _vm_pivot:
+		_vm_pivot.visible = is_fp
+	if is_instance_valid(_tp_model):
+		_tp_model.visible = on_foot and is_tp
+
+
+# --- Third-person Bone Attachments ---
+
+func _ensure_tp_attachments() -> void:
+	if not is_instance_valid(_player):
+		return
+	var skel: Skeleton3D = _find_player_skeleton()
+	if skel == null:
+		return
+	if skel == _tp_skeleton and is_instance_valid(_tp_attach_r) and is_instance_valid(_tp_attach_l):
+		return
+
+	_tp_skeleton = skel
+	if is_instance_valid(_tp_attach_r):
+		_tp_attach_r.queue_free()
+	if is_instance_valid(_tp_attach_l):
+		_tp_attach_l.queue_free()
+
+	var right_bone: String = _pick_existing_bone(skel, ["Wrist.R", "RightHandBone", "Hand.R", "LowerArm.R"])
+	var left_bone: String = _pick_existing_bone(skel, ["Wrist.L", "LeftHandBone", "Hand.L", "LowerArm.L"])
+
+	_tp_attach_r = BoneAttachment3D.new()
+	_tp_attach_r.name = "ItemAttachR"
+	if right_bone != "":
+		_tp_attach_r.bone_name = right_bone
+	skel.add_child(_tp_attach_r)
+
+	_tp_attach_l = BoneAttachment3D.new()
+	_tp_attach_l.name = "ItemAttachL"
+	if left_bone != "":
+		_tp_attach_l.bone_name = left_bone
+	skel.add_child(_tp_attach_l)
+
+
+func _find_player_skeleton() -> Skeleton3D:
+	if not is_instance_valid(_player):
+		return null
+	if _player.has_method("get_animator"):
+		var anim: Node = _player.get_animator()
+		if anim and anim.has_method("get_skeleton"):
+			var sk: Skeleton3D = anim.get_skeleton() as Skeleton3D
+			if sk:
+				return sk
+	var found: Array[Node] = _player.find_children("*", "Skeleton3D", true, false)
+	if not found.is_empty():
+		return found[0] as Skeleton3D
+	return null
+
+
+func _pick_existing_bone(skel: Skeleton3D, candidates: Array[String]) -> String:
+	for name_opt: String in candidates:
+		if skel.find_bone(name_opt) >= 0:
+			return name_opt
+	return ""
+
+
+# --- HUD ---
 
 func _build_hud() -> void:
 	_hud = CanvasLayer.new()
 	_hud.layer = 10
 	add_child(_hud)
 
-	var root := Control.new()
+	var root: Control = Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud.add_child(root)
@@ -110,11 +317,13 @@ func _build_hud() -> void:
 	# Crisp subtle center crosshair
 	_crosshair = Control.new()
 	_crosshair.set_anchors_preset(Control.PRESET_CENTER)
-	_crosshair.offset_left = -12; _crosshair.offset_right = 12
-	_crosshair.offset_top = -12; _crosshair.offset_bottom = 12
+	_crosshair.offset_left = -12
+	_crosshair.offset_right = 12
+	_crosshair.offset_top = -12
+	_crosshair.offset_bottom = 12
 	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_crosshair.draw.connect(func():
-		var c := Color(0.96, 0.98, 1.0, 0.78)
+	_crosshair.draw.connect(func() -> void:
+		var c: Color = Color(0.96, 0.98, 1.0, 0.78)
 		_crosshair.draw_circle(Vector2(12, 12), 1.8, c)
 		_crosshair.draw_line(Vector2(4, 12), Vector2(8, 12), c, 1.4)
 		_crosshair.draw_line(Vector2(16, 12), Vector2(20, 12), c, 1.4)
@@ -128,11 +337,10 @@ func _build_hud() -> void:
 	_scope_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_scope_overlay.visible = false
 	_scope_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_scope_overlay.draw.connect(func():
-		var sz := _scope_overlay.size
-		var ctr := sz * 0.5
-		var r := minf(sz.x, sz.y) * 0.34
-		# Dark vignette border around scope circle
+	_scope_overlay.draw.connect(func() -> void:
+		var sz: Vector2 = _scope_overlay.size
+		var ctr: Vector2 = sz * 0.5
+		var r: float = minf(sz.x, sz.y) * 0.34
 		_scope_overlay.draw_arc(ctr, r, 0.0, TAU, 72, Color(0.02, 0.03, 0.05, 0.95), maxf(sz.x, sz.y) * 0.65)
 		_scope_overlay.draw_arc(ctr, r, 0.0, TAU, 72, Color(0.45, 0.90, 1.0, 0.85), 2.5)
 		_scope_overlay.draw_line(Vector2(ctr.x - r, ctr.y), Vector2(ctr.x + r, ctr.y), Color(0.9, 0.95, 1.0, 0.8), 1.4)
@@ -145,8 +353,10 @@ func _build_hud() -> void:
 	_prompt_pill = PanelContainer.new()
 	_prompt_pill.visible = false
 	_prompt_pill.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_prompt_pill.offset_left = -220; _prompt_pill.offset_right = 220
-	_prompt_pill.offset_top = -170; _prompt_pill.offset_bottom = -134
+	_prompt_pill.offset_left = -220
+	_prompt_pill.offset_right = 220
+	_prompt_pill.offset_top = -170
+	_prompt_pill.offset_bottom = -134
 	_prompt_pill.add_theme_stylebox_override("panel", UITheme.make_rounded_pill(Color(0.06, 0.08, 0.12, 0.88), Color(0.48, 0.90, 1.0, 0.72), 16, 6, 1))
 	root.add_child(_prompt_pill)
 
@@ -160,26 +370,30 @@ func _build_hud() -> void:
 	_toast_lbl = Label.new()
 	_toast_lbl.visible = false
 	_toast_lbl.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_toast_lbl.offset_left = -200; _toast_lbl.offset_right = 200
-	_toast_lbl.offset_top = -202; _toast_lbl.offset_bottom = -176
+	_toast_lbl.offset_left = -200
+	_toast_lbl.offset_right = 200
+	_toast_lbl.offset_top = -202
+	_toast_lbl.offset_bottom = -176
 	_toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast_lbl.add_theme_font_size_override("font_size", 12)
 	_toast_lbl.add_theme_color_override("font_color", Color(0.98, 0.82, 0.34))
 	root.add_child(_toast_lbl)
 
 	# Sleek rounded 9-slot Hotbar just above bottom Zone Pill
-	var bar_card := PanelContainer.new()
+	var bar_card: PanelContainer = PanelContainer.new()
 	bar_card.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	bar_card.offset_left = -286; bar_card.offset_right = 286
-	bar_card.offset_top = -124; bar_card.offset_bottom = -58
+	bar_card.offset_left = -286
+	bar_card.offset_right = 286
+	bar_card.offset_top = -124
+	bar_card.offset_bottom = -58
 	bar_card.add_theme_stylebox_override("panel", UITheme.make_rounded_glass(Color(0.065, 0.08, 0.115, 0.82), Color(0.84, 0.90, 1.0, 0.20), 14, 10, 6))
 	root.add_child(bar_card)
 
-	var vb := VBoxContainer.new()
+	var vb: VBoxContainer = VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 3)
 	bar_card.add_child(vb)
 
-	var top_info := HBoxContainer.new()
+	var top_info: HBoxContainer = HBoxContainer.new()
 	vb.add_child(top_info)
 	_active_name_lbl = Label.new()
 	_active_name_lbl.add_theme_font_size_override("font_size", 10)
@@ -192,16 +406,16 @@ func _build_hud() -> void:
 	_ammo_lbl.add_theme_color_override("font_color", Color(0.98, 0.78, 0.34))
 	top_info.add_child(_ammo_lbl)
 
-	var row := HBoxContainer.new()
+	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 4)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.add_child(row)
 
-	for i in range(MAX_SLOTS):
-		var pc := PanelContainer.new()
+	for i: int in range(MAX_SLOTS):
+		var pc: PanelContainer = PanelContainer.new()
 		pc.custom_minimum_size = Vector2(58, 30)
 		pc.add_theme_stylebox_override("panel", UITheme.make_rounded_box(Color(1, 1, 1, 0.06), Color(1, 1, 1, 0.14), 8, 4, 2, 1))
-		var l := Label.new()
+		var l: Label = Label.new()
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		l.clip_text = true
@@ -213,48 +427,103 @@ func _build_hud() -> void:
 	_refresh_hotbar_ui()
 
 
+# --- Equip / Mesh Lifecycle ---
+
+func _clear_held_meshes() -> void:
+	if is_instance_valid(_vm_model):
+		if _vm_model.get_parent():
+			_vm_model.get_parent().remove_child(_vm_model)
+		_vm_model.queue_free()
+	_vm_model = null
+
+	if is_instance_valid(_tp_model):
+		if _tp_model.get_parent():
+			_tp_model.get_parent().remove_child(_tp_model)
+		_tp_model.queue_free()
+	_tp_model = null
+
+
+func _apply_grip_to_node(node: Node3D, grip: Dictionary) -> void:
+	var g_pos: Vector3 = grip.get("grip_pos", Vector3.ZERO) as Vector3
+	var g_rot: Vector3 = grip.get("grip_rot", Vector3.ZERO) as Vector3
+	var g_scale: float = float(grip.get("grip_scale", 1.0))
+	node.position = g_pos
+	node.rotation_degrees = g_rot
+	node.scale = node.scale * g_scale
+
+
 func _equip_slot(idx: int) -> void:
 	active_slot = clampi(idx, 0, MAX_SLOTS - 1)
+	_equip_timer = EQUIP_DURATION
 	_equip_t = 0.0
 	_swing_t = 0.0
+	_hit_stop_timer = 0.0
 	_is_reloading = false
+	_reload_timer = 0.0
 	_charging_throw = false
+	_throw_charge = 0.0
+	_saw_active = false
+	_rev_timer = 0.0
+	_ads_blend = 0.0
+	_block_blend = 0.0
+	state = State.EQUIPPING
 	if _arc_mesh:
 		_arc_mesh.visible = false
-	if is_instance_valid(_vm_model):
-		_vm_model.queue_free()
-		_vm_model = null
+	if _muzzle_light:
+		_muzzle_light.visible = false
+		_muzzle_flash_timer = 0.0
 
-	var item_id := hotbar[active_slot]
+	_clear_held_meshes()
+	_ensure_tp_attachments()
+
+	var item_id: String = hotbar[active_slot]
 	if item_id != "":
-		var m := ItemCatalogScript.load_mesh_instance(item_id)
-		if m:
-			ItemCatalogScript.normalize_item_scale(m, item_id)
-			_vm_pivot.add_child(m)
-			_vm_model = m
+		# 1st-person viewmodel mesh with normalized grip
+		var m_fp: Node3D = ItemCatalogScript.load_mesh_instance(item_id)
+		if m_fp:
+			ItemCatalogScript.normalize_item_scale(m_fp, item_id)
+			var fp_grip: Dictionary = ItemCatalogScript.get_grip_fp(item_id)
+			_apply_grip_to_node(m_fp, fp_grip)
+			_vm_pivot.add_child(m_fp)
+			_vm_model = m_fp
+
+		# 3rd-person attached mesh on Wrist.R (or Wrist.L for shields)
+		var target_attach: BoneAttachment3D = _tp_attach_l if ItemCatalogScript.is_left_hand_item(item_id) else _tp_attach_r
+		if is_instance_valid(target_attach):
+			var m_tp: Node3D = ItemCatalogScript.load_mesh_instance(item_id)
+			if m_tp:
+				ItemCatalogScript.normalize_item_scale(m_tp, item_id)
+				var tp_grip: Dictionary = ItemCatalogScript.get_grip_tp(item_id)
+				_apply_grip_to_node(m_tp, tp_grip)
+				target_attach.add_child(m_tp)
+				_tp_model = m_tp
+
+	_update_visibility()
 	_refresh_hotbar_ui()
 
 
 func _refresh_hotbar_ui() -> void:
-	for i in range(MAX_SLOTS):
-		var id := hotbar[i]
-		var active := (i == active_slot)
-		var border := Color(0.78, 0.52, 1.0, 0.95) if active else Color(1, 1, 1, 0.14)
-		var bg := Color(0.32, 0.22, 0.44, 0.65) if active else Color(1, 1, 1, 0.06)
+	if _slot_panels.size() < MAX_SLOTS:
+		return
+	for i: int in range(MAX_SLOTS):
+		var id: String = hotbar[i]
+		var active: bool = (i == active_slot)
+		var border: Color = Color(0.78, 0.52, 1.0, 0.95) if active else Color(1, 1, 1, 0.14)
+		var bg: Color = Color(0.32, 0.22, 0.44, 0.65) if active else Color(1, 1, 1, 0.06)
 		_slot_panels[i].add_theme_stylebox_override("panel", UITheme.make_rounded_box(bg, border, 8, 4, 2, 1))
 		if id == "":
 			_slot_labels[i].text = "%d · —" % (i + 1)
 			_slot_labels[i].add_theme_color_override("font_color", Color(0.55, 0.58, 0.64))
 		else:
 			var d: Dictionary = ItemCatalogScript.get_item(id)
-			var parts := String(d.get("name", id)).split(" ")
-			var nm := parts[parts.size() - 1] if parts.size() > 1 and parts[0] in ["Fire", "Snow", "Repair", "Ice", "Pump", "Police", "Tactical", "Assault", "Gasoline"] else parts[0]
+			var parts: PackedStringArray = String(d.get("name", id)).split(" ")
+			var nm: String = parts[parts.size() - 1] if parts.size() > 1 and parts[0] in ["Fire", "Snow", "Repair", "Ice", "Pump", "Police", "Tactical", "Assault", "Gasoline"] else parts[0]
 			if id == "gasoline_bomb":
 				nm = "Molotov"
 			_slot_labels[i].text = "%d %s" % [i + 1, nm.left(8)]
 			_slot_labels[i].add_theme_color_override("font_color", Color.WHITE if active else Color(0.84, 0.88, 0.94))
 
-	var cur_id := hotbar[active_slot]
+	var cur_id: String = hotbar[active_slot]
 	if cur_id == "":
 		_active_name_lbl.text = "Empty Hands · [E] Pick Up"
 		_ammo_lbl.text = ""
@@ -262,22 +531,30 @@ func _refresh_hotbar_ui() -> void:
 		var spec: Dictionary = ItemCatalogScript.get_item(cur_id)
 		_active_name_lbl.text = "%s  ·  [LMB] Use  [RMB] Aim/Block  [G] Drop  [Q] Throw" % String(spec.get("name", cur_id))
 		if int(spec.get("cat", 0)) == ItemCatalogScript.Category.FIREARM:
-			var atype := String(spec.get("ammo", "pistol"))
+			var atype: String = String(spec.get("ammo", "pistol"))
 			_ammo_lbl.text = "%d / %d  (%s)" % [int(mag_ammo.get(cur_id, 0)), int(reserve_ammo.get(atype, 0)), atype.to_upper()]
 		else:
 			_ammo_lbl.text = ""
 
 
 func _is_player_on_foot() -> bool:
-	return is_instance_valid(_player) and _player.is_physics_processing() and not get_tree().paused
+	return is_instance_valid(_player) and _player.is_physics_processing() and not get_tree().paused and not _hidden_for_vehicle
 
+
+# --- Input ---
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not _is_player_on_foot():
 		return
 
+	if event is InputEventMouseMotion:
+		var mm: InputEventMouseMotion = event as InputEventMouseMotion
+		_sway_offset.x = clampf(_sway_offset.x - mm.relative.x * 0.00045, -0.045, 0.045)
+		_sway_offset.y = clampf(_sway_offset.y + mm.relative.y * 0.00045, -0.035, 0.035)
+		return
+
 	if event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
+		var mb: InputEventMouseButton = event as InputEventMouseButton
 		if mb.pressed:
 			if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 				_equip_slot((active_slot + MAX_SLOTS - 1) % MAX_SLOTS)
@@ -287,43 +564,48 @@ func _unhandled_input(event: InputEvent) -> void:
 				_trigger_primary_use()
 		return
 
-	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode >= KEY_1 and event.keycode <= KEY_9:
-			_equip_slot(event.keycode - KEY_1)
-			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_R:
-			_trigger_reload_or_rev()
-		elif event.keycode == KEY_G:
-			if hotbar[active_slot] != "":
-				_drop_active_item(false, 2.2)
+	if event is InputEventKey:
+		var ke: InputEventKey = event as InputEventKey
+		if ke.pressed and not ke.echo:
+			if ke.keycode >= KEY_1 and ke.keycode <= KEY_9:
+				_equip_slot(ke.keycode - KEY_1)
 				get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_Q:
-			if hotbar[active_slot] != "":
-				_charging_throw = true
-				_throw_charge = 0.25
-		elif event.keycode == KEY_E:
-			if _focused_item != null and is_instance_valid(_focused_item):
-				_pickup_world_item(_focused_item)
-				get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_F:
-			if _near_bed and hotbar[active_slot] != "" and _car and _car.has_method("place_item_in_bed"):
-				_place_held_item_in_bed()
-				get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_T:
-			if _near_bed and _car and _car.has_method("toggle_tailgate"):
-				var open: bool = _car.toggle_tailgate()
-				_show_toast("Tailgate Opened" if open else "Tailgate Closed")
-				get_viewport().set_input_as_handled()
-	elif event is InputEventKey and not event.pressed and event.keycode == KEY_Q and _charging_throw:
-		_charging_throw = false
-		if _arc_mesh:
-			_arc_mesh.visible = false
-		_drop_active_item(true, lerpf(6.5, 16.5, _throw_charge))
-		_throw_charge = 0.0
+			elif ke.keycode == KEY_R:
+				_trigger_reload_or_rev()
+			elif ke.keycode == KEY_G:
+				if hotbar[active_slot] != "":
+					_drop_active_item(false, 2.2)
+					get_viewport().set_input_as_handled()
+			elif ke.keycode == KEY_Q:
+				if hotbar[active_slot] != "" and state != State.RELOADING:
+					_charging_throw = true
+					_throw_charge = 0.25
+					state = State.THROWING
+			elif ke.keycode == KEY_E:
+				if _focused_item != null and is_instance_valid(_focused_item):
+					_pickup_world_item(_focused_item)
+					get_viewport().set_input_as_handled()
+			elif ke.keycode == KEY_F:
+				if _near_bed and hotbar[active_slot] != "" and _car and _car.has_method("place_item_in_bed"):
+					_place_held_item_in_bed()
+					get_viewport().set_input_as_handled()
+			elif ke.keycode == KEY_T:
+				if _near_bed and _car and _car.has_method("toggle_tailgate"):
+					var open: bool = bool(_car.toggle_tailgate())
+					_show_toast("Tailgate Opened" if open else "Tailgate Closed")
+					get_viewport().set_input_as_handled()
+		elif not ke.pressed and ke.keycode == KEY_Q and _charging_throw:
+			_charging_throw = false
+			if _arc_mesh:
+				_arc_mesh.visible = false
+			_drop_active_item(true, lerpf(6.5, 16.5, _throw_charge))
+			_throw_charge = 0.0
 
+
+# --- World Interaction (Pickup / Truck Bed / Drop / Throw) ---
 
 func _pickup_world_item(item: Node) -> void:
-	var id := String(item.get("item_id"))
+	var id: String = String(item.get("item_id"))
 	var spec: Dictionary = ItemCatalogScript.get_item(id)
 	if spec.is_empty():
 		return
@@ -331,8 +613,8 @@ func _pickup_world_item(item: Node) -> void:
 		_car.remove_item_from_bed(item, _world_parent)
 
 	if int(spec.get("cat", 0)) == ItemCatalogScript.Category.AMMO:
-		var atype := String(spec.get("ammo", "pistol"))
-		var grant := int(spec.get("grant", 12))
+		var atype: String = String(spec.get("ammo", "pistol"))
+		var grant: int = int(spec.get("grant", 12))
 		reserve_ammo[atype] = int(reserve_ammo.get(atype, 0)) + grant
 		_show_toast("+%d %s Ammo" % [grant, atype.to_upper()])
 		item.queue_free()
@@ -340,9 +622,9 @@ func _pickup_world_item(item: Node) -> void:
 		return
 
 	# Place in active empty slot, or first empty slot, else swap with active slot
-	var target_slot := active_slot
+	var target_slot: int = active_slot
 	if hotbar[active_slot] != "":
-		for i in range(MAX_SLOTS):
+		for i: int in range(MAX_SLOTS):
 			if hotbar[i] == "":
 				target_slot = i
 				break
@@ -355,7 +637,7 @@ func _pickup_world_item(item: Node) -> void:
 
 
 func _place_held_item_in_bed() -> void:
-	var id := hotbar[active_slot]
+	var id: String = hotbar[active_slot]
 	if id == "" or _car == null:
 		return
 	var spec: Dictionary = ItemCatalogScript.get_item(id)
@@ -369,106 +651,177 @@ func _place_held_item_in_bed() -> void:
 	_show_toast("Loaded %s into Truck Bed" % String(spec.get("name", id)))
 
 
+func _compute_drop_spawn_pos(cam: Camera3D) -> Vector3:
+	var fwd: Vector3 = -cam.global_transform.basis.z
+	var start: Vector3 = cam.global_position + Vector3(0.0, -0.10, 0.0)
+	var desired: Vector3 = start + fwd * DROP_CLEARANCE_DIST + Vector3(0.0, -0.05, 0.0)
+	var space: PhysicsDirectSpaceState3D = _player.get_world_3d().direct_space_state
+	if space == null:
+		return desired
+	var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(start, desired)
+	q.collision_mask = 1 # World/terrain clearance only
+	q.exclude = [_player.get_rid()]
+	var hit: Dictionary = space.intersect_ray(q)
+	if hit.has("position"):
+		var hit_pos: Vector3 = hit["position"] as Vector3
+		var dist: float = start.distance_to(hit_pos)
+		var safe_dist: float = maxf(0.32, dist - 0.28)
+		return start + fwd * safe_dist
+	return desired
+
+
 func _drop_active_item(is_throw: bool, speed: float) -> void:
-	var id := hotbar[active_slot]
+	var id: String = hotbar[active_slot]
 	if id == "":
 		return
 	var cam: Camera3D = _player.get_active_camera() if _player.has_method("get_active_camera") else null
 	if cam == null:
 		return
 	var fwd: Vector3 = -cam.global_transform.basis.z
+	var spawn_pos: Vector3 = _compute_drop_spawn_pos(cam)
 	var item: RigidBody3D = PickupableItemScript.new()
 	_world_parent.add_child(item)
 	item.setup(id, false)
-	item.global_position = cam.global_position + fwd * 1.15 + Vector3(0.0, -0.15, 0.0)
-	var impulse: Vector3 = (fwd + Vector3(0.0, 0.28 if is_throw else 0.08, 0.0)).normalized() * speed * item.mass
+	item.global_position = spawn_pos
+
+	# Temporary player collision exemption (cleared after 0.35s) prevents floor clipping / player launch
+	if item.has_method("add_temporary_collision_exception"):
+		item.add_temporary_collision_exception(_player, COLLISION_EXEMPT_TIME)
+	else:
+		item.add_collision_exception_with(_player)
+		var player_ref: CharacterBody3D = _player
+		get_tree().create_timer(COLLISION_EXEMPT_TIME).timeout.connect(func() -> void:
+			if is_instance_valid(item) and is_instance_valid(player_ref):
+				item.remove_collision_exception_with(player_ref)
+		)
+
+	var impulse: Vector3 = (fwd + Vector3(0.0, 0.26 if is_throw else 0.08, 0.0)).normalized() * speed * item.mass
 	item.apply_central_impulse(impulse)
 	if is_throw:
 		item.apply_torque_impulse(Vector3(randf_range(-1.5, 1.5), randf_range(-0.8, 0.8), randf_range(-2.2, 2.2)))
 		if id == "gasoline_bomb":
 			item.set("is_gas_bomb_primed", true)
+			item_used.emit(id, "throw_fire", spawn_pos, null)
 	hotbar[active_slot] = ""
 	_equip_slot(active_slot)
 
 
+# --- Primary Actions ---
+
 func _trigger_primary_use() -> void:
-	if _cooldown > 0.0 or _is_reloading:
+	if _cooldown > 0.0 or state == State.RELOADING or state == State.EQUIPPING or state == State.THROWING:
 		return
-	var id := hotbar[active_slot]
+	var id: String = hotbar[active_slot]
 	if id == "":
 		return
 	var spec: Dictionary = ItemCatalogScript.get_item(id)
-	var cat := int(spec.get("cat", 0))
+	var cat: int = int(spec.get("cat", 0))
+	var action: String = get_active_item_action()
 	_cooldown = float(spec.get("rate", 0.5))
 
 	if cat == ItemCatalogScript.Category.FIREARM:
 		_fire_weapon(id, spec)
 	elif cat == ItemCatalogScript.Category.THROWABLE:
+		state = State.THROWING
 		_drop_active_item(true, 15.0)
 	elif cat == ItemCatalogScript.Category.SHIELD:
+		state = State.USING
 		_swing_t = 1.0
+		_swing_speed = 4.6
+		_melee_raycast(id, action, 2.4)
 		_show_toast("Shield Bash!")
 	else:
+		state = State.USING
 		_swing_t = 1.0
-		if String(spec.get("action", "")) == "repair" and _car and _player.global_position.distance_to(_car.global_position) < 6.0:
-			var hp: float = _car.repair(18.0)
-			_spawn_impact_sparks(_car.global_position + Vector3(0.0, 1.1, 0.0), Color(1.0, 0.82, 0.32))
+		match action:
+			"smash", "break", "chop":
+				_swing_speed = 3.1
+			"dig":
+				_swing_speed = 3.5
+			"saw":
+				_swing_speed = 9.0
+				_saw_active = true
+			"repair":
+				_swing_speed = 4.8
+			_:
+				_swing_speed = 4.2
+
+		if action == "repair" and _car and _player.global_position.distance_to(_car.global_position) < 6.0:
+			var hp: float = float(_car.repair(18.0))
+			var hit_p: Vector3 = _car.global_position + Vector3(0.0, 1.1, 0.0)
+			_spawn_impact_sparks(hit_p, Color(1.0, 0.82, 0.32))
 			_show_toast("Repaired Kia Pickup (%.0f%%)" % hp)
+			item_used.emit(id, action, hit_p, _car)
 		else:
-			_melee_raycast(spec)
+			_melee_raycast(id, action, 3.6)
 
 
 func _fire_weapon(id: String, spec: Dictionary) -> void:
-	var ammo_left := int(mag_ammo.get(id, 0))
+	var ammo_left: int = int(mag_ammo.get(id, 0))
 	if ammo_left <= 0:
 		_trigger_reload_or_rev()
 		return
+	state = State.USING
 	mag_ammo[id] = ammo_left - 1
 	_recoil_t = 1.0
 	_muzzle_light.visible = true
-	get_tree().create_timer(0.055).timeout.connect(func():
-		if is_instance_valid(_muzzle_light):
-			_muzzle_light.visible = false
-	)
+	_muzzle_flash_timer = 0.055
+
+	var last_hit_pos: Vector3 = Vector3.ZERO
+	var last_collider: Node = null
 	var cam: Camera3D = _player.get_active_camera() if _player.has_method("get_active_camera") else null
 	if cam:
-		var pellets := int(spec.get("pellets", 1))
-		var range_m := float(spec.get("range", 140.0))
-		var spread := deg_to_rad(float(spec.get("spread", 0.5)))
-		var space := _player.get_world_3d().direct_space_state
-		for _p in range(pellets):
+		var pellets: int = int(spec.get("pellets", 1))
+		var range_m: float = float(spec.get("range", 140.0))
+		var spread: float = deg_to_rad(float(spec.get("spread", 0.5)))
+		var space: PhysicsDirectSpaceState3D = _player.get_world_3d().direct_space_state
+		last_hit_pos = cam.global_position - cam.global_transform.basis.z * range_m
+		for _p: int in range(pellets):
 			var dir: Vector3 = -cam.global_transform.basis.z
 			dir = (dir + cam.global_transform.basis.x * randf_range(-spread, spread) + cam.global_transform.basis.y * randf_range(-spread, spread)).normalized()
-			var q := PhysicsRayQueryParameters3D.create(cam.global_position, cam.global_position + dir * range_m)
+			var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(cam.global_position, cam.global_position + dir * range_m)
 			q.collision_mask = 1 | 2 | 8
 			q.exclude = [_player.get_rid()]
-			var hit := space.intersect_ray(q)
+			var hit: Dictionary = space.intersect_ray(q)
 			if hit.has("position"):
-				_spawn_impact_sparks(hit["position"] as Vector3, Color(1.0, 0.86, 0.45))
+				var hp: Vector3 = hit["position"] as Vector3
+				last_hit_pos = hp
+				last_collider = hit.get("collider", null) as Node
+				_spawn_impact_sparks(hp, Color(1.0, 0.86, 0.45))
+
+	item_used.emit(id, "shoot", last_hit_pos, last_collider)
 	_refresh_hotbar_ui()
 
 
-func _melee_raycast(spec: Dictionary) -> void:
+func _melee_raycast(item_id: String, action: String, reach: float) -> void:
 	var cam: Camera3D = _player.get_active_camera() if _player.has_method("get_active_camera") else null
 	if cam == null:
 		return
-	var q := PhysicsRayQueryParameters3D.create(cam.global_position, cam.global_position - cam.global_transform.basis.z * 3.4)
+	var end_pos: Vector3 = cam.global_position - cam.global_transform.basis.z * reach
+	var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(cam.global_position, end_pos)
 	q.collision_mask = 1 | 2 | 8
 	q.exclude = [_player.get_rid()]
-	var hit := _player.get_world_3d().direct_space_state.intersect_ray(q)
+	var hit: Dictionary = _player.get_world_3d().direct_space_state.intersect_ray(q)
 	if hit.has("position"):
-		var col_c := Color(0.92, 0.96, 1.0) if String(spec.get("action", "")) == "dig" else Color(1.0, 0.78, 0.36)
-		_spawn_impact_sparks(hit["position"] as Vector3, col_c)
+		var hit_pos: Vector3 = hit["position"] as Vector3
+		var hit_col: Node = hit.get("collider", null) as Node
+		var col_c: Color = Color(0.92, 0.96, 1.0) if action == "dig" else Color(1.0, 0.78, 0.36)
+		_spawn_impact_sparks(hit_pos, col_c)
+		if action in ["break", "smash", "chop", "dig", "blunt"]:
+			_hit_stop_timer = HIT_STOP_DURATION
+		item_used.emit(item_id, action, hit_pos, hit_col)
+	else:
+		item_used.emit(item_id, action, end_pos, null)
 
 
 func _spawn_impact_sparks(pos: Vector3, col: Color) -> void:
-	var p := GPUParticles3D.new()
+	var p: GPUParticles3D = GPUParticles3D.new()
 	p.one_shot = true
 	p.explosiveness = 0.9
 	p.amount = 14
 	p.lifetime = 0.38
 	p.position = pos
-	var pm := ParticleProcessMaterial.new()
+	var pm: ParticleProcessMaterial = ParticleProcessMaterial.new()
 	pm.direction = Vector3(0, 1, 0)
 	pm.spread = 80.0
 	pm.initial_velocity_min = 2.0
@@ -478,37 +831,42 @@ func _spawn_impact_sparks(pos: Vector3, col: Color) -> void:
 	pm.scale_max = 0.12
 	pm.color = col
 	p.process_material = pm
-	var m := StandardMaterial3D.new()
+	var m: StandardMaterial3D = StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.albedo_color = col
-	var q := QuadMesh.new()
+	var q: QuadMesh = QuadMesh.new()
 	q.size = Vector2(0.12, 0.12)
 	q.material = m
 	p.draw_pass_1 = q
 	_world_parent.add_child(p)
 	p.emitting = true
-	get_tree().create_timer(0.8).timeout.connect(func():
-		if is_instance_valid(p): p.queue_free()
+	get_tree().create_timer(0.8).timeout.connect(func() -> void:
+		if is_instance_valid(p):
+			p.queue_free()
 	)
 
 
 func _trigger_reload_or_rev() -> void:
-	var id := hotbar[active_slot]
+	var id: String = hotbar[active_slot]
 	if id == "chainsaw_pole":
-		_swing_t = 0.8
+		_rev_timer = 0.65
+		state = State.USING
 		_show_toast("Chainsaw Revved!")
 		return
 	var spec: Dictionary = ItemCatalogScript.get_item(id)
 	if int(spec.get("cat", 0)) != ItemCatalogScript.Category.FIREARM:
 		return
-	var mag_sz := int(spec.get("mag", 6))
-	var cur := int(mag_ammo.get(id, 0))
-	var atype := String(spec.get("ammo", "pistol"))
-	var res := int(reserve_ammo.get(atype, 0))
+	if state == State.RELOADING:
+		return
+	var mag_sz: int = int(spec.get("mag", 6))
+	var cur: int = int(mag_ammo.get(id, 0))
+	var atype: String = String(spec.get("ammo", "pistol"))
+	var res: int = int(reserve_ammo.get(atype, 0))
 	if cur >= mag_sz or res <= 0:
 		return
 	_is_reloading = true
 	_reload_timer = 1.05
+	state = State.RELOADING
 	_show_toast("Reloading...")
 
 
@@ -525,17 +883,17 @@ func _update_interaction_scan() -> void:
 		_focused_item.set_highlighted(false)
 	_focused_item = null
 
-	var on_foot := _is_player_on_foot()
-	_near_bed = on_foot and _car != null and _car.has_method("is_player_near_bed") and _car.is_player_near_bed(_player.global_position)
+	var on_foot: bool = _is_player_on_foot()
+	_near_bed = on_foot and _car != null and _car.has_method("is_player_near_bed") and bool(_car.is_player_near_bed(_player.global_position))
 
 	if on_foot:
 		var cam: Camera3D = _player.get_active_camera() if _player.has_method("get_active_camera") else null
 		if cam:
-			var q := PhysicsRayQueryParameters3D.create(cam.global_position, cam.global_position - cam.global_transform.basis.z * 4.5)
+			var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(cam.global_position, cam.global_position - cam.global_transform.basis.z * 4.5)
 			q.collision_mask = 8 # PickupableItem layer
-			var hit := _player.get_world_3d().direct_space_state.intersect_ray(q)
+			var hit: Dictionary = _player.get_world_3d().direct_space_state.intersect_ray(q)
 			if hit.has("collider"):
-				var c: Node = hit["collider"]
+				var c: Node = hit["collider"] as Node
 				if c and c.has_method("set_highlighted"):
 					_focused_item = c
 					c.set_highlighted(true)
@@ -543,13 +901,13 @@ func _update_interaction_scan() -> void:
 	if _prompt_pill == null:
 		return
 	if _focused_item != null:
-		var fid := String(_focused_item.get("item_id"))
+		var fid: String = String(_focused_item.get("item_id"))
 		var fspec: Dictionary = ItemCatalogScript.get_item(fid)
 		_prompt_lbl.text = "[E] Pick up %s%s" % [String(fspec.get("name", fid)), " (In Truck Bed)" if _focused_item.get("is_in_bed") else ""]
 		_prompt_pill.visible = true
 	elif _near_bed:
-		var held := hotbar[active_slot]
-		var tail_txt := "Close" if (_car and _car.get("tailgate_open")) else "Open"
+		var held: String = hotbar[active_slot]
+		var tail_txt: String = "Close" if (_car and _car.get("tailgate_open")) else "Open"
 		if held != "":
 			var hspec: Dictionary = ItemCatalogScript.get_item(held)
 			_prompt_lbl.text = "[F] Place %s in Bed  ·  [T] %s Tailgate" % [String(hspec.get("name", held)), tail_txt]
@@ -560,12 +918,32 @@ func _update_interaction_scan() -> void:
 		_prompt_pill.visible = false
 
 
+# --- Frame Update ---
+
 func _process(delta: float) -> void:
 	_elapsed += delta
 	_cooldown = maxf(0.0, _cooldown - delta)
-	_equip_t = minf(1.0, _equip_t + delta * 5.2)
-	_swing_t = maxf(0.0, _swing_t - delta * 3.8)
 	_recoil_t = maxf(0.0, _recoil_t - delta * 7.5)
+	_rev_timer = maxf(0.0, _rev_timer - delta)
+	_sway_offset = _sway_offset.lerp(Vector2.ZERO, 1.0 - exp(-10.0 * delta))
+
+	if _muzzle_flash_timer > 0.0:
+		_muzzle_flash_timer -= delta
+		if _muzzle_flash_timer <= 0.0 and is_instance_valid(_muzzle_light):
+			_muzzle_light.visible = false
+
+	# Hit-stop briefly freezes swing progress for crisp heavy impact feel
+	if _hit_stop_timer > 0.0:
+		_hit_stop_timer = maxf(0.0, _hit_stop_timer - delta)
+	else:
+		_swing_t = maxf(0.0, _swing_t - delta * _swing_speed)
+
+	# Equip transition (0.18s)
+	if _equip_timer > 0.0:
+		_equip_timer = maxf(0.0, _equip_timer - delta)
+		_equip_t = clampf(1.0 - (_equip_timer / EQUIP_DURATION), 0.0, 1.0)
+	else:
+		_equip_t = 1.0
 
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
@@ -576,11 +954,11 @@ func _process(delta: float) -> void:
 		_reload_timer -= delta
 		if _reload_timer <= 0.0:
 			_is_reloading = false
-			var id := hotbar[active_slot]
+			var id: String = hotbar[active_slot]
 			var spec: Dictionary = ItemCatalogScript.get_item(id)
-			var need := int(spec.get("mag", 6)) - int(mag_ammo.get(id, 0))
-			var atype := String(spec.get("ammo", "pistol"))
-			var take := mini(need, int(reserve_ammo.get(atype, 0)))
+			var need: int = int(spec.get("mag", 6)) - int(mag_ammo.get(id, 0))
+			var atype: String = String(spec.get("ammo", "pistol"))
+			var take: int = mini(need, int(reserve_ammo.get(atype, 0)))
 			mag_ammo[id] = int(mag_ammo.get(id, 0)) + take
 			reserve_ammo[atype] = int(reserve_ammo.get(atype, 0)) - take
 			_refresh_hotbar_ui()
@@ -589,12 +967,10 @@ func _process(delta: float) -> void:
 		_throw_charge = minf(1.0, _throw_charge + delta * 1.15)
 		_update_throw_arc()
 
-	var on_foot := _is_player_on_foot()
-	var is_fp: bool = on_foot and not (_player.has_method("is_third_person") and _player.is_third_person())
-	if _hud:
-		_hud.visible = on_foot
-	if _vm_pivot:
-		_vm_pivot.visible = is_fp
+	var on_foot: bool = _is_player_on_foot()
+	var is_tp: bool = _is_third_person_active()
+	var is_fp: bool = on_foot and not is_tp
+	_update_visibility()
 
 	if not on_foot:
 		return
@@ -602,17 +978,35 @@ func _process(delta: float) -> void:
 	_update_interaction_scan()
 
 	# Continuous hold-LMB for automatic rifles & chainsaw pole
-	var cur_id := hotbar[active_slot]
+	var cur_id: String = hotbar[active_slot]
 	var cur_spec: Dictionary = ItemCatalogScript.get_item(cur_id)
-	var cat := int(cur_spec.get("cat", 0))
-	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and _cooldown <= 0.0:
+	var cat: int = int(cur_spec.get("cat", -1))
+	var action: String = get_active_item_action()
+	var lmb: bool = Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var rmb: bool = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+
+	_saw_active = (cur_id == "chainsaw_pole" and lmb) or (_rev_timer > 0.0)
+	if lmb and _cooldown <= 0.0:
 		if cur_id == "chainsaw_pole" or bool(cur_spec.get("auto", false)):
 			_trigger_primary_use()
 
 	# ADS / Shield Raise on RMB
-	var rmb := Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
-	_ads_blend = move_toward(_ads_blend, 1.0 if (rmb and cat == ItemCatalogScript.Category.FIREARM) else 0.0, delta * 8.0)
+	_ads_blend = move_toward(_ads_blend, 1.0 if (rmb and cat == ItemCatalogScript.Category.FIREARM and not _is_reloading) else 0.0, delta * 8.0)
 	_block_blend = move_toward(_block_blend, 1.0 if (rmb and cat == ItemCatalogScript.Category.SHIELD) else 0.0, delta * 7.5)
+
+	# Maintain clean State Machine
+	if _is_reloading:
+		state = State.RELOADING
+	elif _charging_throw:
+		state = State.THROWING
+	elif _equip_timer > 0.0:
+		state = State.EQUIPPING
+	elif _swing_t > 0.02 or _saw_active or _recoil_t > 0.05:
+		state = State.USING
+	elif _block_blend > 0.25:
+		state = State.BLOCKING
+	else:
+		state = State.IDLE
 
 	# Sniper scope overlay
 	var scoped: bool = bool(cur_spec.get("scoped", false)) and _ads_blend > 0.72 and is_fp
@@ -623,28 +1017,87 @@ func _process(delta: float) -> void:
 	if _vm_model:
 		_vm_model.visible = not scoped
 
-	var fp_cam := _player.get_node_or_null("CameraPivot/FirstPersonCamera") as Camera3D
+	var fp_cam: Camera3D = _player.get_node_or_null("CameraPivot/FirstPersonCamera") as Camera3D
 	if fp_cam and not _player.is_sprinting():
-		var want_fov := 24.0 if scoped else lerpf(75.0, 56.0, _ads_blend)
+		var want_fov: float = 24.0 if scoped else lerpf(75.0, 56.0, _ads_blend)
 		fp_cam.fov = lerpf(fp_cam.fov, want_fov, 1.0 - exp(-12.0 * delta))
 
 	# Smooth procedural 1st-person viewmodel animation
-	var spd: float = _player.get_horizontal_speed() if _player.has_method("get_horizontal_speed") else 0.0
-	_bob_phase += delta * (10.5 if spd > 5.5 else 6.8) * (1.0 if spd > 0.4 else 0.22)
-	var bob_x := cos(_bob_phase) * (0.018 if spd > 0.4 else 0.004)
-	var bob_y := sin(_bob_phase * 2.0) * (0.016 if spd > 0.4 else 0.005)
-	var eq_drop := (1.0 - _equip_t) * -0.45
-	var reload_dip := sin(_reload_timer * PI) * -0.18 if _is_reloading else 0.0
+	var spd: float = float(_player.get_horizontal_speed()) if _player.has_method("get_horizontal_speed") else 0.0
+	var is_sprinting: bool = bool(_player.is_sprinting()) if _player.has_method("is_sprinting") else false
+	var bob_rate: float = 12.0 if is_sprinting else (7.4 if spd > 0.4 else 1.6)
+	_bob_phase += delta * bob_rate
+	var bob_amp_x: float = 0.024 if is_sprinting else (0.015 if spd > 0.4 else 0.004)
+	var bob_amp_y: float = 0.022 if is_sprinting else (0.014 if spd > 0.4 else 0.005)
+	var bob_x: float = cos(_bob_phase) * bob_amp_x + _sway_offset.x
+	var bob_y: float = sin(_bob_phase * 2.0) * bob_amp_y + _sway_offset.y
 
-	var base_pos := Vector3(0.32, -0.28, -0.58)
+	# Smooth ease-out equip drop (0.18s)
+	var eq_ease: float = 1.0 - pow(1.0 - _equip_t, 3.0)
+	var eq_drop: float = (1.0 - eq_ease) * -0.44
+	var reload_dip: float = sin(_reload_timer * PI) * -0.18 if _is_reloading else 0.0
+
+	var base_pos: Vector3 = Vector3(0.32, -0.28, -0.58)
 	if cat == ItemCatalogScript.Category.SHIELD:
 		base_pos = Vector3(0.38, -0.30, -0.55).lerp(Vector3(0.06, -0.20, -0.48), _block_blend)
 	elif cat == ItemCatalogScript.Category.FIREARM:
 		base_pos = Vector3(0.28, -0.24, -0.52).lerp(Vector3(0.0, -0.14, -0.42), _ads_blend)
+	elif cat == ItemCatalogScript.Category.THROWABLE:
+		var windup: float = _throw_charge * 0.16 if _charging_throw else 0.0
+		base_pos = Vector3(0.30, -0.24, -0.52) + Vector3(0.05 * windup, windup, windup * 0.8)
 
-	var swing_arc := sin(_swing_t * PI)
-	_vm_pivot.position = base_pos + Vector3(bob_x, bob_y + eq_drop + reload_dip, _recoil_t * 0.09 - swing_arc * 0.14)
-	_vm_pivot.rotation = Vector3(-swing_arc * 0.95 + _recoil_t * 0.18, swing_arc * 0.35, -swing_arc * 0.25)
+	# Category-specific swing / dig / pry / thrust / rev arcs
+	var swing_arc: float = sin(_swing_t * PI)
+	var anim_pos: Vector3 = Vector3.ZERO
+	var anim_rot: Vector3 = Vector3.ZERO
+	match action:
+		"dig":
+			anim_pos = Vector3(0.0, -swing_arc * 0.08, -swing_arc * 0.22)
+			anim_rot = Vector3(-swing_arc * 0.72 + _swing_t * 0.18, swing_arc * 0.15, -swing_arc * 0.12)
+		"break", "smash", "chop":
+			anim_pos = Vector3(-swing_arc * 0.05, swing_arc * 0.08, -swing_arc * 0.20)
+			anim_rot = Vector3(-swing_arc * 1.15, swing_arc * 0.42, -swing_arc * 0.34)
+		"pry":
+			anim_pos = Vector3(0.0, swing_arc * 0.10, -swing_arc * 0.18)
+			anim_rot = Vector3(swing_arc * 0.70, swing_arc * 0.18, -swing_arc * 0.22)
+		"thrust":
+			anim_pos = Vector3(0.0, 0.0, -swing_arc * 0.30)
+			anim_rot = Vector3(-swing_arc * 0.20, 0.0, 0.0)
+		"repair":
+			anim_pos = Vector3(0.0, 0.0, -swing_arc * 0.10)
+			anim_rot = Vector3(-swing_arc * 0.30, 0.0, swing_arc * 0.85)
+		"bash":
+			anim_pos = Vector3(-swing_arc * 0.06, 0.02 * swing_arc, -swing_arc * 0.26)
+			anim_rot = Vector3(-swing_arc * 0.22, swing_arc * 0.12, 0.0)
+		_:
+			anim_pos = Vector3(0.0, 0.0, _recoil_t * 0.09 - swing_arc * 0.14)
+			anim_rot = Vector3(-swing_arc * 0.92 + _recoil_t * 0.18, swing_arc * 0.35, -swing_arc * 0.25)
+
+	# Continuous rev vibration on held-LMB Chainsaw Pole
+	if _saw_active:
+		var vib: float = sin(_elapsed * 78.0) * 0.008
+		anim_pos += Vector3(vib, cos(_elapsed * 64.0) * 0.007, -0.08)
+		anim_rot += Vector3(-0.18 + vib * 1.6, 0.0, vib * 1.8)
+
+	# Reload tilt
+	var reload_rot_z: float = sin(_reload_timer * PI) * 0.45 if _is_reloading else 0.0
+
+	_vm_pivot.position = base_pos + Vector3(bob_x, bob_y + eq_drop + reload_dip, 0.0) + anim_pos
+	_vm_pivot.rotation = anim_rot + Vector3(0.0, 0.0, reload_rot_z)
+
+	# Drive 3rd-person arm poses cleanly through PlayerAnimator
+	if is_instance_valid(_player) and _player.has_method("get_animator"):
+		var anim: Node = _player.get_animator()
+		if anim and anim.has_method("set_held_item_state"):
+			anim.set_held_item_state(
+				cat if cur_id != "" else -1,
+				cur_id,
+				_block_blend > 0.25,
+				_ads_blend > 0.25,
+				1.0 - _swing_t if _swing_t > 0.0 else 0.0,
+				_recoil_t,
+				_charging_throw
+			)
 
 
 func _update_throw_arc() -> void:
@@ -654,14 +1107,14 @@ func _update_throw_arc() -> void:
 	if cam == null:
 		return
 	var start: Vector3 = cam.global_position + (-cam.global_transform.basis.z) * 0.8 + Vector3(0, -0.15, 0)
-	var v0: Vector3 = (-cam.global_transform.basis.z + Vector3(0, 0.28, 0)).normalized() * lerpf(6.5, 16.5, _throw_charge)
-	var im := ImmediateMesh.new()
-	var mat := StandardMaterial3D.new()
+	var v0: Vector3 = (-cam.global_transform.basis.z + Vector3(0, 0.26, 0)).normalized() * lerpf(6.5, 16.5, _throw_charge)
+	var im: ImmediateMesh = ImmediateMesh.new()
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.albedo_color = Color(0.42, 0.92, 1.0, 0.85)
 	im.surface_begin(Mesh.PRIMITIVE_LINE_STRIP, mat)
-	for i in range(18):
-		var t := float(i) * 0.08
+	for i: int in range(18):
+		var t: float = float(i) * 0.08
 		var p: Vector3 = start + v0 * t + Vector3(0, -4.9 * t * t, 0)
 		im.surface_add_vertex(p)
 	im.surface_end()

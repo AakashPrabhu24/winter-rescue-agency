@@ -1,7 +1,6 @@
 extends Node3D
 
 const AtmosphereFXScript := preload("res://scripts/atmosphere_fx.gd")
-const WinterFoliageScript := preload("res://scripts/winter_foliage.gd")
 const HQGearRackScript := preload("res://scripts/hq_gear_rack.gd")
 const ItemControllerScript := preload("res://scripts/item_controller.gd")
 const HudMinimapScript := preload("res://scripts/hud_minimap.gd")
@@ -11,7 +10,6 @@ enum ControllerState { ON_FOOT, IN_CAR, IN_HELI }
 
 var day_night: DayNightSystem
 var atmosphere_fx: Node
-var winter_foliage: Node
 var gear_rack: Node3D
 var item_controller: Node
 var hud_minimap: CanvasLayer
@@ -71,6 +69,9 @@ const TELEPORTS := {
 func _ready() -> void:
 	_player = $Player
 
+	if OS.has_feature("web"):
+		RenderingServer.directional_shadow_atlas_set_size(2048, true)
+
 	# 20-minute real-time cycle: 10 min Day + 10 min Night
 	day_night = DayNightSystem.new()
 	day_night.name = "DayNightSystem"
@@ -98,11 +99,12 @@ func _ready() -> void:
 	add_child(pop)
 	pop.populate(_player, day_night, $World)
 
-	# Wind-swaying white alpine grass, frosted shrubs & snow-blossom flowers
-	winter_foliage = WinterFoliageScript.new()
-	winter_foliage.name = "WinterFoliage"
-	add_child(winter_foliage)
-	winter_foliage.populate(day_night)
+	# Elevated helipad + stairs, rounded road intersections, world border sphere, armed tollgate & 3.6km outer mountain horizon
+	var upg_script: GDScript = load("res://scripts/world_upgrades.gd") as GDScript
+	var upg: Node = upg_script.new()
+	upg.name = "WorldUpgrades"
+	add_child(upg)
+	upg.call("build", $World, _player, get_node_or_null("RescueCar") as Node3D, get_node_or_null("RescueHeli") as Node3D, get_node_or_null("SkySphere") as Node3D)
 
 	# Comprehensive post-processing & 5-layer atmospheric dust/fog/snowfall/mist overhaul
 	atmosphere_fx = AtmosphereFXScript.new()
@@ -120,7 +122,7 @@ func _ready() -> void:
 		day_night,
 		_player.get_node_or_null("FallingSnow") as GPUParticles3D,
 		atmosphere_fx,
-		winter_foliage
+		null
 	)
 
 	# Organized Rescue HQ Gear Rack (all 30 tools/weapons/ammo right beside the Kia Pickup!)
@@ -135,6 +137,13 @@ func _ready() -> void:
 	item_controller.name = "ItemController"
 	add_child(item_controller)
 	item_controller.setup(_player, get_node_or_null("RescueCar"), self)
+	if item_controller.has_signal("item_used") and mission_manager:
+		item_controller.connect("item_used", _on_item_used)
+	if mission_manager:
+		if mission_manager.has_signal("mission_stage_changed"):
+			mission_manager.mission_stage_changed.connect(_on_mission_stage_changed)
+		if mission_manager.has_signal("mission_completed"):
+			mission_manager.mission_completed.connect(_on_mission_completed)
 
 	# Rounded bottom-left HUD Minimap ([M] expand toggle)
 	hud_minimap = HudMinimapScript.new()
@@ -142,7 +151,7 @@ func _ready() -> void:
 	add_child(hud_minimap)
 	hud_minimap.setup(_player, get_node_or_null("RescueCar") as Node3D, get_node_or_null("RescueHeli") as Node3D, mission_manager)
 
-	_spawn_landmark_name_tags()
+	# Nametags kept strictly on player/NPC characters (removed from landmarks, cars, tools & gear rack)
 
 	if GameState.selected_role != "None":
 		if _player and _player.has_method("set_character_model"):
@@ -631,6 +640,42 @@ func _on_veh_active_changed(active: bool, ent: VehicleEntity) -> void:
 		_enforce_single_camera(pcam)
 		if _veh_panel:
 			_veh_panel.visible = false
+	if item_controller and item_controller.has_method("set_hidden_for_vehicle"):
+		item_controller.call("set_hidden_for_vehicle", active)
+
+
+func _process(_delta: float) -> void:
+	# Continuously drive altitude-based fog, blowing snow & wind buffeting from active actor Y
+	var alt_y := 28.0
+	if _active_vehicle and is_instance_valid(_active_vehicle.get_parent()):
+		alt_y = (_active_vehicle.get_parent() as Node3D).global_position.y
+	elif is_instance_valid(_player):
+		alt_y = _player.global_position.y
+	if day_night and day_night.has_method("set_altitude"):
+		day_night.call("set_altitude", alt_y)
+	if atmosphere_fx and atmosphere_fx.has_method("set_altitude"):
+		atmosphere_fx.call("set_altitude", alt_y)
+
+
+func _on_item_used(item_id: String, action: String, hit_pos: Vector3, _hit_collider: Node) -> void:
+	if mission_manager and mission_manager.has_method("apply_tool_hit"):
+		mission_manager.call("apply_tool_hit", item_id, action, hit_pos)
+
+
+func _on_mission_stage_changed(stage: int, _prog: float) -> void:
+	if stage == 5: # EXTRACTING — attach victim to heli rope if nearby
+		var heli := get_node_or_null("RescueHeli") as Node3D
+		if heli and heli.has_method("attach_victim"):
+			var vname := "Stranded Victim"
+			if mission_manager and "active_mission" in mission_manager:
+				vname = String(mission_manager.active_mission.get("fallback_caller", vname))
+			heli.call("attach_victim", vname)
+
+
+func _on_mission_completed(_m: Dictionary, _reward: int) -> void:
+	var heli := get_node_or_null("RescueHeli") as Node3D
+	if heli and heli.has_method("detach_victim"):
+		heli.call("detach_victim")
 
 
 func _enforce_single_camera(target_cam: Camera3D) -> void:
@@ -651,9 +696,13 @@ func get_controller_state() -> ControllerState:
 func _on_veh_telemetry(speed_kmh: float, rpm_pct: float, altitude_m: float, fuel_pct: float, active: bool, ent: VehicleEntity) -> void:
 	if not active or ent != _active_vehicle or _veh_telemetry_label == null:
 		return
-	var controls := "[WASD] Drive · [Space] Brake · [L] Lights · [K] Siren · [F] Exit"
+	var controls := "[WASD] Drive · [Space] Brake · [L] Lights · [K] Siren · [E/F] Exit"
 	if _controller_state == ControllerState.IN_HELI:
-		controls = "[W/S] Pitch · [A/D] Roll · [Q/E] Yaw · [Space/Shift] Lift · [F] Exit"
+		var seat_txt := "Pilot"
+		var heli_p := ent.get_parent()
+		if heli_p and heli_p.has_method("get_seat_label"):
+			seat_txt = String(heli_p.call("get_seat_label"))
+		controls = "[%s] · [Tab] Seat · [T] Doors · [B] Luggage · [R] Rope · [L] Lights · [F] Exit" % seat_txt
 	if _veh_name_label:
 		_veh_name_label.text = ent.vehicle_display_name.to_upper()
 	if _veh_spd_bar:
@@ -721,7 +770,31 @@ func _unhandled_input(event: InputEvent) -> void:
 			set_character_role("Businessman", false, CHARACTER_MODELS["businessman"])
 			return
 		if _controller_state == ControllerState.ON_FOOT:
+			if event.keycode == KEY_F and mission_manager and mission_manager.has_method("is_near_dispatch_desk"):
+				if bool(mission_manager.call("is_near_dispatch_desk", _player.global_position)):
+					mission_manager.call("open_dispatch_computer")
+					get_viewport().set_input_as_handled()
+					return
+			if event.keycode == KEY_B:
+				var heli := get_node_or_null("RescueHeli") as Node3D
+				if heli and heli.has_method("toggle_luggage_ui") and _player.global_position.distance_to(heli.global_position) < 7.5:
+					heli.call("toggle_luggage_ui")
+					get_viewport().set_input_as_handled()
+					return
 			if event.is_action_pressed("veh_enter_exit"):
+				if mission_manager and mission_manager.has_method("try_interact_victim"):
+					var vres: Dictionary = mission_manager.call("try_interact_victim", _player.global_position)
+					if bool(vres.get("ok", false)):
+						get_viewport().set_input_as_handled()
+						return
+				if gear_rack and gear_rack.has_method("find_nearest_rack_item") and item_controller and item_controller.has_method("add_item_to_hotbar"):
+					var ritem: Node = gear_rack.call("find_nearest_rack_item", _player.global_position, 2.8)
+					if ritem and ritem.get("item_id") != null:
+						var iid := String(ritem.get("item_id"))
+						if bool(item_controller.call("add_item_to_hotbar", iid)):
+							ritem.queue_free()
+							get_viewport().set_input_as_handled()
+							return
 				for ent in _vehicles:
 					if ent.can_enter():
 						ent.enter_vehicle(_player)

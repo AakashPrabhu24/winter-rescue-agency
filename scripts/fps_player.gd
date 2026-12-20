@@ -180,6 +180,11 @@ func _apply_perspective() -> void:
 		)
 	if _animator:
 		_animator.set_first_person(not _is_third_person)
+	var parent_n := get_parent()
+	if parent_n:
+		var ic := parent_n.get_node_or_null("ItemController")
+		if ic and ic.has_method("refresh_perspective"):
+			ic.call("refresh_perspective", _is_third_person)
 
 
 func _is_mouse_captured() -> bool:

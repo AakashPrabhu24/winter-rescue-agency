@@ -116,24 +116,14 @@ func apply_replacements(world_root: Node) -> void:
 	var lookup: Dictionary = {}
 	_index_nodes(world_root, lookup)
 
-	# Reposition "WINTER RESCUE HQ" sign onto the front concrete fascia of the new Rescue Centre
+	# Hide legacy "WINTER RESCUE HQ" floating text so only the new illuminated "RESCUE AGENCY HQ" sign shows
 	var sign_name := String(data.get("hq_sign_node", ""))
 	if sign_name != "":
 		var skey := _norm_name(sign_name)
 		if lookup.has(skey):
-			var sp: Array = data.get("hq_sign_pos", [17.6, 35.0, -60.15])
-			var ss := float(data.get("hq_sign_scale", 0.85))
-			var sign_mat := StandardMaterial3D.new()
-			sign_mat.albedo_color = Color(0.72, 0.12, 0.10, 1.0)
-			sign_mat.roughness = 0.35
-			sign_mat.metallic = 0.15
 			for n in lookup[skey]:
-				if n is Node3D:
-					var sn := n as Node3D
-					sn.global_position = Vector3(float(sp[0]), float(sp[1]), float(sp[2]))
-					sn.scale = Vector3(ss, ss, ss)
-				if n is MeshInstance3D:
-					(n as MeshInstance3D).material_override = sign_mat
+				_disable_and_hide(n)
+				_replaced_node_count += 1
 
 	# Hide extra removed buildings (e.g., flanking generic HQ side buildings)
 	var extra_hide: Array = data.get("extra_hide_nodes", [])
@@ -184,16 +174,23 @@ func apply_replacements(world_root: Node) -> void:
 
 		var col_mode := String(item.get("collision", "box"))
 		var is_hero := col_mode == "trimesh"
+		var is_web: bool = OS.has_feature("web")
 		var placed_meshes: Array[MeshInstance3D] = []
 		_collect_meshes(inst, placed_meshes)
 		for pmi in placed_meshes:
 			var mn := String(pmi.name).to_lower()
 			if not is_hero:
-				pmi.visibility_range_end = 900.0
+				pmi.visibility_range_end = 420.0 if is_web else 900.0
 				if "door_wing" in mn or "window" in mn or "glass" in mn or "curb" in mn:
 					pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			else:
-				if "mullion" in mn or "glass" in mn or "lavender" in mn or "planter_grass" in mn or "rail_" in mn:
+				if "mullion" in mn or "glass" in mn or "rail_" in mn:
+					pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				if "lavender" in mn or "planter_grass" in mn or "grass" in mn or "bush" in mn:
+					pmi.visible = false
+					pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				if is_web and ("rug" in mn or "art" in mn or "clock" in mn or "calendar" in mn or "magazine" in mn or "mug" in mn or "mouse" in mn or "keyboard" in mn or "tissue" in mn or "plant" in mn):
+					pmi.visibility_range_end = 45.0
 					pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 		if is_hero:
@@ -207,18 +204,15 @@ func apply_replacements(world_root: Node) -> void:
 
 
 func _open_hq_entrance_and_build_interior(root: Node3D) -> void:
-	# Hide entrance double-door slabs so the doorway is wide open & walkable from outside
-	var meshes: Array[MeshInstance3D] = []
-	_collect_meshes(root, meshes)
-	for mi in meshes:
-		var mn := String(mi.name).to_lower()
-		if mn.begins_with("door_entrance_"):
-			mi.visible = false
+	# Upgraded jp_rescue_centre.glb now ships with its own real watertight Blender interior,
+	# hinged open entry doors, transparent glass curtain walls, walkable staircase & Office Pack furniture!
 	var dn := get_parent().get_node_or_null("DayNightSystem") as DayNightSystem
-	var interior := HQInterior.new()
-	interior.name = "HQInterior"
-	root.add_child(interior)
-	interior.build(dn)
+	var player := get_parent().get_node_or_null("Player") as Node3D
+	var life_script: GDScript = load("res://scripts/hq_office_life.gd") as GDScript
+	var life: Node = life_script.new()
+	life.name = "HQOfficeLife"
+	root.add_child(life)
+	life.call("build", player, dn)
 
 
 func _add_trimesh_collision_excluding_doors(root: Node3D) -> void:
@@ -228,8 +222,41 @@ func _add_trimesh_collision_excluding_doors(root: Node3D) -> void:
 		if mi.mesh == null:
 			continue
 		var mn := String(mi.name).to_lower()
-		# HQInterior provides clean walkable floor, wall, ceiling & doorway collisions;
-		# skip blocking GLB door/glass/shell trimeshes so the player can walk straight inside!
-		if mn.begins_with("door_entrance_") or mn.begins_with("layer_3d_wall") or mn.begins_with("layer_3d_floor") or "glass" in mn or "planter_" in mn:
+		# Tone down emissive monitor screen materials so they glow crisp blue/teal instead of whiteout bloom
+		for si in range(mi.mesh.get_surface_count()):
+			var mat := mi.get_active_material(si)
+			if mat is StandardMaterial3D:
+				var mname := String(mat.resource_name).to_lower()
+				if "hq_screen_map" in mname:
+					var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+					sm.albedo_color = Color(0.08, 0.32, 0.62, 1.0)
+					sm.emission_enabled = true
+					sm.emission = Color(0.14, 0.56, 0.92, 1.0)
+					sm.emission_energy_multiplier = 0.65
+					mi.set_surface_override_material(si, sm)
+				elif "hq_screen_dash" in mname:
+					var sd := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+					sd.albedo_color = Color(0.06, 0.36, 0.44, 1.0)
+					sd.emission_enabled = true
+					sd.emission = Color(0.12, 0.72, 0.78, 1.0)
+					sd.emission_energy_multiplier = 0.65
+					mi.set_surface_override_material(si, sd)
+				elif "hq_sign_glow" in mname:
+					var sg := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+					sg.emission_energy_multiplier = 1.4
+					mi.set_surface_override_material(si, sg)
+		# Make all glass panes non-colliding & clean architectural transparency;
+		# skip tiny decorative furniture props for crisp FPS (walls, floors, stairs, desks collide!)
+		if "glass" in mn or "door_entrance_open" in mn or "led_" in mn or "sign_" in mn or "rug" in mn or "art" in mn or "clock" in mn or "calendar" in mn or "magazine" in mn or "mug" in mn or "mouse" in mn or "keyboard" in mn or "tissue" in mn or "plant" in mn:
+			if "glass" in mn:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				for si in range(mi.mesh.get_surface_count()):
+					var bm := mi.get_active_material(si)
+					if bm is StandardMaterial3D:
+						var gm := (bm as StandardMaterial3D).duplicate() as StandardMaterial3D
+						gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+						gm.albedo_color.a = 0.20
+						gm.roughness = 0.08
+						mi.set_surface_override_material(si, gm)
 			continue
 		mi.create_trimesh_collision()

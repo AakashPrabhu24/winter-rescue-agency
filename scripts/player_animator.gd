@@ -57,6 +57,26 @@ func set_first_person(enabled: bool) -> void:
 		_modifier.set_first_person(enabled)
 
 
+func set_held_item_state(
+	category: int,
+	item_id: String,
+	is_blocking: bool,
+	is_aiming: bool,
+	swing_progress: float,
+	recoil_amount: float,
+	is_throwing: bool = false
+) -> void:
+	if _modifier == null:
+		return
+	_modifier.item_category = category
+	_modifier.item_id = item_id
+	_modifier.item_blocking = is_blocking
+	_modifier.item_aiming = is_aiming
+	_modifier.item_swing = clampf(swing_progress, 0.0, 1.0)
+	_modifier.item_recoil = clampf(recoil_amount, 0.0, 1.0)
+	_modifier.item_throwing = is_throwing
+
+
 func get_blend_position() -> Vector2:
 	return _blend_position
 
@@ -215,6 +235,19 @@ class PlayerSkeletonModifier extends SkeletonModifier3D:
 	var camera_pitch: float = 0.0
 	var fp_arm_blend: float = 1.0
 
+	# Held item 3rd-person animation state (driven by ItemController)
+	var item_category: int = -1
+	var item_id: String = ""
+	var item_blocking: bool = false
+	var item_aiming: bool = false
+	var item_swing: float = 0.0
+	var item_recoil: float = 0.0
+	var item_throwing: bool = false
+
+	var _aim_blend: float = 0.0
+	var _block_blend: float = 0.0
+	var _throw_blend: float = 0.0
+
 	var _fps_player: Node3D
 	var _skeleton: Skeleton3D
 	var _target_fp_arm: float = 1.0
@@ -355,6 +388,53 @@ class PlayerSkeletonModifier extends SkeletonModifier3D:
 			var lower_r_y := (pitch_rot * Vector3(-0.18, 0.65, -0.74)).normalized()
 			var lower_r_target := _basis_from_y_and_hint_x(lower_r_y, Vector3(0.0, -1.0, 0.0))
 			_blend_bone_toward_player_basis(skel, _idx_lower_arm_r, lower_r_target, 0.90 * fp_arm_blend, player_to_skel, skel_to_player)
+
+		# 4. Third-person held-item arm poses (shield guard, ADS aim, tool/melee swing, throw wind-up)
+		var tp_weight: float = clampf(1.0 - fp_arm_blend, 0.0, 1.0)
+		_aim_blend = lerpf(_aim_blend, 1.0 if item_aiming else 0.0, smooth_t)
+		_block_blend = lerpf(_block_blend, 1.0 if item_blocking else 0.0, smooth_t)
+		_throw_blend = lerpf(_throw_blend, 1.0 if item_throwing else 0.0, smooth_t)
+
+		if tp_weight > 0.05 and item_category >= 0:
+			var tp_pitch: float = clampf(camera_pitch * 0.45, deg_to_rad(-28.0), deg_to_rad(28.0))
+			var tp_pitch_rot: Basis = Basis(Vector3.RIGHT, tp_pitch)
+			var swing_arc: float = sin(item_swing * PI)
+
+			# Right hand firearm ready/ADS aim + recoil kick
+			if _aim_blend > 0.02 or item_recoil > 0.02:
+				var aim_w: float = maxf(_aim_blend, item_recoil * 0.6) * tp_weight * 0.88
+				var r_up_y: Vector3 = (tp_pitch_rot * Vector3(0.18, -0.10 + item_recoil * 0.16, -0.96)).normalized()
+				var r_up_tgt: Basis = _basis_from_y_and_hint_x(r_up_y, Vector3(0.0, 0.0, 1.0))
+				_blend_bone_toward_player_basis(skel, _idx_upper_arm_r, r_up_tgt, aim_w, player_to_skel, skel_to_player)
+				var r_lo_y: Vector3 = (tp_pitch_rot * Vector3(-0.12, 0.08 + item_recoil * 0.24, -0.98)).normalized()
+				var r_lo_tgt: Basis = _basis_from_y_and_hint_x(r_lo_y, Vector3(0.0, -1.0, 0.0))
+				_blend_bone_toward_player_basis(skel, _idx_lower_arm_r, r_lo_tgt, aim_w, player_to_skel, skel_to_player)
+
+			# Left hand shield guard raise
+			if _block_blend > 0.02:
+				var blk_w: float = _block_blend * tp_weight * 0.90
+				var l_up_y: Vector3 = Vector3(0.12, -0.10, -0.98).normalized()
+				var l_up_tgt: Basis = _basis_from_y_and_hint_x(l_up_y, Vector3(0.0, 0.0, -1.0))
+				_blend_bone_toward_player_basis(skel, _idx_upper_arm_l, l_up_tgt, blk_w, player_to_skel, skel_to_player)
+				var l_lo_y: Vector3 = Vector3(0.45, 0.35, -0.82).normalized()
+				var l_lo_tgt: Basis = _basis_from_y_and_hint_x(l_lo_y, Vector3(0.0, 1.0, 0.0))
+				_blend_bone_toward_player_basis(skel, _idx_lower_arm_l, l_lo_tgt, blk_w, player_to_skel, skel_to_player)
+
+			# Tool / melee / shield-bash swing arc
+			if swing_arc > 0.02:
+				var sw_w: float = swing_arc * tp_weight * 0.92
+				var sw_pitch: float = lerpf(-0.95, 0.85, clampf(item_swing, 0.0, 1.0))
+				var sw_rot: Basis = Basis(Vector3.RIGHT, sw_pitch) * Basis(Vector3.UP, -0.25 * swing_arc)
+				var sr_up_y: Vector3 = (sw_rot * Vector3(0.28, -0.15, -0.94)).normalized()
+				_blend_bone_toward_player_basis(skel, _idx_upper_arm_r, _basis_from_y_and_hint_x(sr_up_y, Vector3(0.0, 0.0, 1.0)), sw_w, player_to_skel, skel_to_player)
+				var sr_lo_y: Vector3 = (sw_rot * Vector3(-0.15, 0.42, -0.88)).normalized()
+				_blend_bone_toward_player_basis(skel, _idx_lower_arm_r, _basis_from_y_and_hint_x(sr_lo_y, Vector3(0.0, -1.0, 0.0)), sw_w, player_to_skel, skel_to_player)
+
+			# Throw wind-up (pull right arm up and back)
+			if _throw_blend > 0.02:
+				var tw_w: float = _throw_blend * tp_weight * 0.90
+				var tr_up_y: Vector3 = Vector3(0.45, 0.72, 0.52).normalized()
+				_blend_bone_toward_player_basis(skel, _idx_upper_arm_r, _basis_from_y_and_hint_x(tr_up_y, Vector3(0.0, 0.0, 1.0)), tw_w, player_to_skel, skel_to_player)
 
 
 	func _apply_player_delta_rotation(

@@ -96,7 +96,7 @@ far = 4000.0
 
 [node name="GroundRay" type="RayCast3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.0, -1.2)
-target_position = Vector3(0, -24.0, 0)
+target_position = Vector3(0, -32.0, 0)
 
 [node name="RotorWash" type="GPUParticles3D" parent="."]
 emitting = false
@@ -129,3 +129,16 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.55, 1.35, -1.5)
 light_color = Color(0.12, 1.0, 0.25, 1)
 light_energy = 2.0
 omni_range = 7.0
+
+[node name="CabinLight" type="OmniLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.02, -1.25)
+light_color = Color(1.0, 0.86, 0.66, 1)
+light_energy = 1.6
+omni_range = 6.5
+
+[node name="WinchAnchor" type="Marker3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.25, 1.52, -1.05)
+
+[node name="RappelCamera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.866, 0.5, 0, -0.5, 0.866, 3.2, 2.4, 2.2)
+far = 4000.0

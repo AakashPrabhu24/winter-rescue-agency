@@ -7,14 +7,6 @@ extends Node3D
 
 enum Mode { IDLE_SOCIAL, PATROL }
 
-const WorldNameTagScript := preload("res://scripts/world_name_tag.gd")
-const NPC_NAMES: Array[String] = [
-	"Bansi Uncle", "Rohan Negi", "Meera Bisht", "Kabir Rawat", "Ananya Joshi",
-	"Devendra Singh", "Tenzing Sherpa", "Vikram Rana", "Dr. Naina Verma", "Arjun Pant",
-	"Harsh Chauhan", "Kavita Bhandari", "Suresh Thapa", "Pooja Rawat", "Nikhil Gusain",
-	"Manish Mehra", "Deepak Joshi", "Sunita Devi", "Karan Tiwari", "Asha Kumari",
-]
-
 @export var model_path: String = "res://assets/models/characters/Casual Character.glb"
 @export var walk_speed: float = 1.55
 @export var pause_seconds: float = 1.8
@@ -49,11 +41,12 @@ func setup(p_player: Node3D = null, add_shadow := true) -> void:
 	_model.name = "Model"
 	add_child(_model)
 
+	var is_web: bool = OS.has_feature("web")
 	var meshes: Array[MeshInstance3D] = []
 	_collect_meshes(_model, meshes)
 	for mi in meshes:
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if add_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.visibility_range_end = 155.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if (add_shadow and not is_web) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 95.0 if is_web else 155.0
 
 	_anim = _find_anim_player(_model)
 	if _anim:
@@ -65,13 +58,6 @@ func setup(p_player: Node3D = null, add_shadow := true) -> void:
 
 	if add_shadow:
 		_add_contact_shadow()
-
-	# Crisp close-range 3D name tag (fades cleanly beyond 26m, hidden behind walls)
-	var npc_tag := WorldNameTagScript.new()
-	npc_tag.position = Vector3(0.0, 2.15, 0.0)
-	add_child(npc_tag)
-	var display_name: String = NPC_NAMES[randi() % NPC_NAMES.size()]
-	npc_tag.configure(display_name, role_label, Color(0.76, 0.90, 1.0), 10.0, 26.0, false, false, false)
 
 
 func _collect_meshes(node: Node, out: Array[MeshInstance3D]) -> void:

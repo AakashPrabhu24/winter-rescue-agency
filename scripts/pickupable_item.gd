@@ -22,7 +22,7 @@ var _mesh_list: Array[MeshInstance3D] = []
 var _outline_mat: StandardMaterial3D
 
 
-func setup(p_item_id: String, start_frozen := false) -> void:
+func setup(p_item_id: String, start_frozen: bool = false) -> void:
 	item_id = p_item_id
 	var spec: Dictionary = ItemCatalogScript.get_item(item_id)
 	if spec.is_empty():
@@ -42,12 +42,12 @@ func setup(p_item_id: String, start_frozen := false) -> void:
 	_visual_root = ItemCatalogScript.load_mesh_instance(item_id)
 	if _visual_root:
 		var aabb: AABB = ItemCatalogScript.normalize_item_scale(_visual_root, item_id)
-		var ctr := aabb.get_center()
+		var ctr: Vector3 = aabb.get_center()
 		_visual_root.position = -ctr
 		add_child(_visual_root)
 
-		var cs := CollisionShape3D.new()
-		var box := BoxShape3D.new()
+		var cs: CollisionShape3D = CollisionShape3D.new()
+		var box: BoxShape3D = BoxShape3D.new()
 		box.size = Vector3(
 			maxf(0.14, aabb.size.x * 0.92),
 			maxf(0.14, aabb.size.y * 0.92),
@@ -56,7 +56,7 @@ func setup(p_item_id: String, start_frozen := false) -> void:
 		cs.shape = box
 		add_child(cs)
 
-		for n in _visual_root.find_children("*", "MeshInstance3D", true, false):
+		for n: Node in _visual_root.find_children("*", "MeshInstance3D", true, false):
 			_mesh_list.append(n as MeshInstance3D)
 		if _visual_root is MeshInstance3D:
 			_mesh_list.append(_visual_root as MeshInstance3D)
@@ -66,15 +66,24 @@ func setup(p_item_id: String, start_frozen := false) -> void:
 	_outline_mat.albedo_color = Color(0.45, 0.88, 1.0, 0.25)
 	_outline_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
-	_tag = WorldNameTagScript.new()
-	_tag.position = Vector3(0.0, 0.42, 0.0)
-	add_child(_tag)
-	var cat := int(spec.get("cat", 0))
-	var prompt := "[E] Take Ammo" if cat == ItemCatalogScript.Category.AMMO else "[E] Pick Up"
-	_tag.configure(String(spec["name"]), prompt, Color(0.48, 0.90, 1.0), 3.6, 5.2, false, false, true)
+	# Item world nametag removed (nametags kept strictly on player/NPCs)
+	_tag = null
 
 	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	freeze = start_frozen
+
+
+func add_temporary_collision_exception(body: PhysicsBody3D, duration: float = 0.35) -> void:
+	if body == null or not is_instance_valid(body):
+		return
+	add_collision_exception_with(body)
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return
+	tree.create_timer(duration).timeout.connect(func() -> void:
+		if is_instance_valid(self) and is_instance_valid(body):
+			remove_collision_exception_with(body)
+	)
 
 
 func set_highlighted(on: bool) -> void:
@@ -195,10 +204,7 @@ func _detonate_fire_zone(hit_pos: Vector3) -> void:
 	light.position = Vector3(0.0, 1.2, 0.0)
 	zone.add_child(light)
 
-	var tag := WorldNameTagScript.new()
-	tag.position = Vector3(0.0, 2.2, 0.0)
-	zone.add_child(tag)
-	tag.configure("ACTIVE HEAT ZONE", "Melting Ice · Fire Hazard!", Color(1.0, 0.46, 0.16), 8.0, 28.0)
+	# Heat zone world nametag removed (nametags kept strictly on player/NPCs)
 
 	get_tree().create_timer(16.0).timeout.connect(func():
 		if is_instance_valid(zone):
