@@ -6,6 +6,10 @@ signal time_updated(time_of_day: float, phase_label: String, clock_text: String,
 # Full 20-minute cycle: 10 minutes Day (0.25 -> 0.75 = 600s) + 10 minutes Night (0.75 -> 0.25 = 600s)
 const FULL_CYCLE_SECONDS: float = 1200.0
 const SPEED_PRESETS: Array[float] = [1.0, 10.0, 30.0, 60.0, 120.0]
+const WEB_STATE_UPDATE_INTERVAL: float = 0.2
+const DESKTOP_STATE_UPDATE_INTERVAL: float = 1.0 / 30.0
+const WEB_MAX_ACTIVE_NIGHT_LIGHTS: int = 8
+const WEB_MAX_NIGHT_LIGHT_DIST_SQ: float = 95.0 * 95.0
 
 const PHASE_JUMPS := {
 	"dawn": 0.255,
@@ -184,10 +188,23 @@ var _night_emissive_mats: Array[Dictionary] = []
 var _rim_materials: Array[ShaderMaterial] = []
 var _elapsed: float = 0.0
 var _state_update_accum: float = 0.0
+var _last_ui_emit_time: float = -1.0
 var _speed_idx: int = 0
 var _current_night_factor: float = 0.0
 var _current_rim_color: Color = Color(0.75, 0.88, 1.0)
 var _current_rim_strength: float = 0.4
+@export var web_perf_mode: bool = false
+
+
+func _is_web_perf() -> bool:
+	return OS.has_feature("web") or web_perf_mode
+
+
+func apply_web_perf_mode(enabled: bool = true) -> void:
+	web_perf_mode = enabled
+	if _sky_mat:
+		_sky_mat.set_shader_parameter("simple_web_mode", 1.0 if _is_web_perf() else 0.0)
+	_apply_state(true)
 
 
 func setup(
@@ -237,6 +254,7 @@ func setup(
 		if shader:
 			_sky_mat = ShaderMaterial.new()
 			_sky_mat.shader = shader
+			_sky_mat.set_shader_parameter("simple_web_mode", 1.0 if _is_web_perf() else 0.0)
 			_sky_sphere.material_override = _sky_mat
 			_sky_sphere.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_sky_sphere.extra_cull_margin = 16384.0
@@ -245,7 +263,7 @@ func setup(
 
 
 func _configure_environment() -> void:
-	var is_web := OS.has_feature("web")
+	var is_web := _is_web_perf()
 	_env.background_mode = Environment.BG_COLOR
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
@@ -265,10 +283,14 @@ func _configure_environment() -> void:
 func register_night_light(light: Light3D, day_energy: float = 0.0, night_energy: float = 3.5) -> void:
 	if light == null:
 		return
-	if OS.has_feature("web") and (light is OmniLight3D or light is SpotLight3D):
+	var is_web := _is_web_perf()
+	if is_web and (light is OmniLight3D or light is SpotLight3D):
 		light.shadow_enabled = false
 	_night_lights.append({"light": light, "day": day_energy, "night": night_energy})
-	_update_single_light(_night_lights.back(), _current_night_factor)
+	if is_web:
+		_update_web_night_lights()
+	else:
+		_update_single_light(_night_lights.back(), _current_night_factor)
 
 
 func register_emissive_material(mat: StandardMaterial3D, day_energy: float = 0.05, night_energy: float = 2.4) -> void:
@@ -308,10 +330,12 @@ func _process(delta: float) -> void:
 		if cam:
 			_sky_sphere.global_position = cam.global_position
 	# Environment, light and material updates are expensive and the cycle changes
-	# slowly. Apply them at 30 Hz while keeping the sky camera-following per frame.
+	# slowly. Apply at 5 Hz (0.2s) on Web and 30 Hz on desktop while keeping the
+	# sky camera-following per frame.
+	var update_interval: float = WEB_STATE_UPDATE_INTERVAL if _is_web_perf() else DESKTOP_STATE_UPDATE_INTERVAL
 	_state_update_accum += delta
-	if _state_update_accum >= 1.0 / 30.0:
-		_state_update_accum = fmod(_state_update_accum, 1.0 / 30.0)
+	if _state_update_accum >= update_interval:
+		_state_update_accum = fmod(_state_update_accum, update_interval)
 		_apply_state(false)
 
 
@@ -497,7 +521,7 @@ func _apply_state(force_emit: bool) -> void:
 		_env.fog_sun_scatter = 0.28 if not weather_night_squall else 0.08
 		_env.tonemap_mode = Environment.TONE_MAPPER_ACES
 		_env.tonemap_exposure = float(s["exposure"]) * (0.88 if weather_night_squall else 1.0)
-		if OS.has_feature("web"):
+		if _is_web_perf():
 			_env.glow_enabled = false
 			_env.ssao_enabled = false
 			_env.ssr_enabled = false
@@ -516,6 +540,7 @@ func _apply_state(force_emit: bool) -> void:
 
 	# Sky shader uniforms
 	if _sky_mat:
+		_sky_mat.set_shader_parameter("simple_web_mode", 1.0 if _is_web_perf() else 0.0)
 		_sky_mat.set_shader_parameter("zenith_color", s["zenith"])
 		_sky_mat.set_shader_parameter("mid_color", s["mid"])
 		_sky_mat.set_shader_parameter("horizon_color", s["horizon"])
@@ -537,8 +562,15 @@ func _apply_state(force_emit: bool) -> void:
 	_current_rim_color = s["rim_col"]
 	_current_rim_strength = float(s["rim_str"])
 
-	for entry in _night_lights:
-		_update_single_light(entry, _current_night_factor)
+	if _is_web_perf():
+		_update_web_night_lights()
+	else:
+		for i in range(_night_lights.size() - 1, -1, -1):
+			var entry: Dictionary = _night_lights[i]
+			if not is_instance_valid(entry.get("light")):
+				_night_lights.remove_at(i)
+				continue
+			_update_single_light(entry, _current_night_factor)
 	for entry in _night_emissive_mats:
 		var mat := entry["mat"] as StandardMaterial3D
 		if mat:
@@ -548,8 +580,53 @@ func _apply_state(force_emit: bool) -> void:
 			rmat.set_shader_parameter("rim_color", _current_rim_color)
 			rmat.set_shader_parameter("rim_strength", _current_rim_strength)
 
-	if force_emit or int(_elapsed * 4.0) != int((_elapsed - get_process_delta_time()) * 4.0):
+	if force_emit or _last_ui_emit_time < 0.0 or (_elapsed - _last_ui_emit_time) >= 0.25:
+		_last_ui_emit_time = _elapsed
 		_emit_ui_signal()
+
+
+func _update_web_night_lights() -> void:
+	var cam: Camera3D = null
+	if is_inside_tree():
+		var vp := get_viewport()
+		if vp:
+			cam = vp.get_camera_3d()
+	var has_cam := is_instance_valid(cam)
+	var cam_pos := cam.global_position if has_cam else Vector3.ZERO
+	var candidates: Array[Dictionary] = []
+
+	for i in range(_night_lights.size() - 1, -1, -1):
+		var entry: Dictionary = _night_lights[i]
+		var light := entry.get("light") as Light3D
+		if not is_instance_valid(light):
+			_night_lights.remove_at(i)
+			continue
+		var e := lerpf(float(entry["day"]), float(entry["night"]), _current_night_factor)
+		light.light_energy = e
+		if e <= 0.03:
+			light.visible = false
+			continue
+		if not light.is_inside_tree():
+			light.visible = false
+			continue
+		if has_cam:
+			var d2 := light.global_position.distance_squared_to(cam_pos)
+			if d2 <= WEB_MAX_NIGHT_LIGHT_DIST_SQ:
+				candidates.append({"light": light, "d2": d2})
+			else:
+				light.visible = false
+		else:
+			candidates.append({"light": light, "d2": 0.0})
+
+	if has_cam and candidates.size() > WEB_MAX_ACTIVE_NIGHT_LIGHTS:
+		candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return float(a["d2"]) < float(b["d2"])
+		)
+
+	var limit := mini(candidates.size(), WEB_MAX_ACTIVE_NIGHT_LIGHTS)
+	for idx in range(candidates.size()):
+		var l := candidates[idx]["light"] as Light3D
+		l.visible = idx < limit
 
 
 func _update_single_light(entry: Dictionary, nf: float) -> void:

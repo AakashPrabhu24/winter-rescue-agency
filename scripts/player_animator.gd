@@ -49,8 +49,6 @@ func setup(fps_player: Node3D, character_model: Node3D) -> void:
 func _process(delta: float) -> void:
 	if _modifier and _modifier.active:
 		_modifier.apply_modification(delta)
-		if _skeleton:
-			_skeleton.force_update_all_bone_transforms()
 
 
 func set_first_person(enabled: bool) -> void:

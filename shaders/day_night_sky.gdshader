@@ -21,6 +21,7 @@ uniform float cloud_amount : hint_range(0.0, 1.0) = 0.45;
 uniform vec3 cloud_lit_color : source_color = vec3(1.0, 0.98, 0.95);
 uniform vec3 cloud_shadow_color : source_color = vec3(0.55, 0.66, 0.80);
 uniform float time_sec = 0.0;
+uniform float simple_web_mode = 0.0;
 
 varying vec3 v_dir;
 
@@ -110,24 +111,41 @@ void fragment() {
 
 	// Subtle alpine winter aurora shimmer during deep night
 	if (aurora_strength > 0.01 && h > 0.06 && h < 0.68) {
-		float wave1 = sin(dir.x * 5.2 + time_sec * 0.22 + fbm(vec2(dir.x * 2.1, time_sec * 0.04)) * 2.8);
-		float band_y = smoothstep(0.24, 0.0, abs(h - (0.30 + wave1 * 0.06)));
-		float curtains = smoothstep(0.32, 0.85, fbm(vec2(dir.x * 7.5 + time_sec * 0.05, dir.z * 2.5 - time_sec * 0.03)));
-		float mask_n = smoothstep(-0.3, 0.45, -dir.z);
-		vec3 aurora_col = mix(vec3(0.14, 0.88, 0.64), vec3(0.32, 0.48, 0.98), smoothstep(0.20, 0.48, h));
-		sky += aurora_col * band_y * curtains * mask_n * aurora_strength * 0.34;
+		if (simple_web_mode > 0.5) {
+			float wave1 = sin(dir.x * 5.2 + time_sec * 0.22 + sin(dir.x * 2.1 + time_sec * 0.08) * 1.4);
+			float band_y = smoothstep(0.24, 0.0, abs(h - (0.30 + wave1 * 0.06)));
+			float curtains = smoothstep(0.25, 0.85, noise2(vec2(dir.x * 6.0 + time_sec * 0.05, dir.z * 2.2 - time_sec * 0.03)));
+			float mask_n = smoothstep(-0.3, 0.45, -dir.z);
+			vec3 aurora_col = mix(vec3(0.14, 0.88, 0.64), vec3(0.32, 0.48, 0.98), smoothstep(0.20, 0.48, h));
+			sky += aurora_col * band_y * curtains * mask_n * aurora_strength * 0.34;
+		} else {
+			float wave1 = sin(dir.x * 5.2 + time_sec * 0.22 + fbm(vec2(dir.x * 2.1, time_sec * 0.04)) * 2.8);
+			float band_y = smoothstep(0.24, 0.0, abs(h - (0.30 + wave1 * 0.06)));
+			float curtains = smoothstep(0.32, 0.85, fbm(vec2(dir.x * 7.5 + time_sec * 0.05, dir.z * 2.5 - time_sec * 0.03)));
+			float mask_n = smoothstep(-0.3, 0.45, -dir.z);
+			vec3 aurora_col = mix(vec3(0.14, 0.88, 0.64), vec3(0.32, 0.48, 0.98), smoothstep(0.20, 0.48, h));
+			sky += aurora_col * band_y * curtains * mask_n * aurora_strength * 0.34;
+		}
 	}
 
 	// Soft drifting alpine clouds lit dynamically by sun/evening/moon
 	if (cloud_amount > 0.01 && h > 0.015) {
 		vec2 c_uv = dir.xz / (h + 0.20) * 1.35 + vec2(time_sec * 0.0085, time_sec * 0.0042);
-		float n = fbm(c_uv);
-		float n_detail = fbm(c_uv * 2.4 - vec2(time_sec * 0.011, 0.0));
-		float c_shape = smoothstep(0.58 - cloud_amount * 0.32, 0.84, n * 0.72 + n_detail * 0.28);
 		float horizon_fade = smoothstep(0.015, 0.20, h);
-		float lit_factor = clamp(0.32 + 0.68 * pow(sdot, 1.4) + 0.25 * n_detail, 0.0, 1.0);
-		vec3 c_col = mix(cloud_shadow_color, cloud_lit_color, lit_factor);
-		sky = mix(sky, c_col, c_shape * horizon_fade * 0.68);
+		if (simple_web_mode > 0.5) {
+			float n = noise2(c_uv) * 0.72 + 0.14 * sin(c_uv.x * 2.3 + c_uv.y * 1.7 - time_sec * 0.02);
+			float c_shape = smoothstep(0.56 - cloud_amount * 0.32, 0.84, n);
+			float lit_factor = clamp(0.34 + 0.66 * pow(sdot, 1.4), 0.0, 1.0);
+			vec3 c_col = mix(cloud_shadow_color, cloud_lit_color, lit_factor);
+			sky = mix(sky, c_col, c_shape * horizon_fade * 0.68);
+		} else {
+			float n = fbm(c_uv);
+			float n_detail = fbm(c_uv * 2.4 - vec2(time_sec * 0.011, 0.0));
+			float c_shape = smoothstep(0.58 - cloud_amount * 0.32, 0.84, n * 0.72 + n_detail * 0.28);
+			float lit_factor = clamp(0.32 + 0.68 * pow(sdot, 1.4) + 0.25 * n_detail, 0.0, 1.0);
+			vec3 c_col = mix(cloud_shadow_color, cloud_lit_color, lit_factor);
+			sky = mix(sky, c_col, c_shape * horizon_fade * 0.68);
+		}
 	}
 
 	ALBEDO = clamp(sky, vec3(0.0), vec3(3.0));

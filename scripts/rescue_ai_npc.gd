@@ -25,21 +25,23 @@ var _current_clip: String = ""
 
 
 static func apply_shaded_character_look(root: Node, day_night: DayNightSystem = null) -> ShaderMaterial:
-	var rim_shader := load("res://shaders/ai_rim_highlight.gdshader") as Shader
+	var is_web := OS.has_feature("web")
 	var rim_mat: ShaderMaterial = null
-	if rim_shader:
-		rim_mat = ShaderMaterial.new()
-		rim_mat.shader = rim_shader
-		rim_mat.set_shader_parameter("rim_color", Color(0.75, 0.88, 1.0))
-		rim_mat.set_shader_parameter("rim_power", 2.7)
-		rim_mat.set_shader_parameter("rim_strength", 0.42)
-		if day_night:
-			day_night.register_rim_material(rim_mat)
+	if not is_web:
+		var rim_shader := load("res://shaders/ai_rim_highlight.gdshader") as Shader
+		if rim_shader:
+			rim_mat = ShaderMaterial.new()
+			rim_mat.shader = rim_shader
+			rim_mat.set_shader_parameter("rim_color", Color(0.75, 0.88, 1.0))
+			rim_mat.set_shader_parameter("rim_power", 2.7)
+			rim_mat.set_shader_parameter("rim_strength", 0.42)
+			if day_night:
+				day_night.register_rim_material(rim_mat)
 
 	var meshes: Array[MeshInstance3D] = []
 	_collect_meshes(root, meshes)
 	for mi in meshes:
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if is_web else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		if mi.mesh == null:
 			continue
 		for si in range(mi.mesh.get_surface_count()):

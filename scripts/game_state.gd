@@ -13,6 +13,7 @@ const SOLO_CHARACTER_OPTIONS: Array[Dictionary] = [
 	{"name": "BEACH CHARACTER", "path": "res://assets/models/characters/Beach Character.glb"},
 ]
 const DEFAULT_WS_ENDPOINT := "ws://127.0.0.1:8765"
+const WINDOWS_AWS_WS_ENDPOINT := "wss://rcvc7fi4j0.execute-api.ap-southeast-2.amazonaws.com/prod"
 const SETTINGS_PATH := "user://network_settings.cfg"
 const GRAPHICS_PRESETS: Array[String] = ["low", "medium", "high"]
 
@@ -37,6 +38,9 @@ var graphics_preset: String = ("low" if OS.has_feature("web") else "medium")
 func _ready() -> void:
 	load_ws_endpoint()
 	load_graphics_preset()
+
+func _exit_tree() -> void:
+	CarPackFactory.release_cache()
 
 
 func set_character(role_name: String, all_weapons: bool, model_path: String) -> void:
@@ -95,21 +99,37 @@ func reset_multiplayer_session() -> void:
 func save_ws_endpoint(url: String) -> void:
 	var clean: String = url.strip_edges()
 	if clean.is_empty():
-		clean = DEFAULT_WS_ENDPOINT
+		clean = get_default_ws_endpoint()
 	ws_endpoint = clean
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_PATH)
 	cfg.set_value("network", "ws_endpoint", ws_endpoint)
 	cfg.save(SETTINGS_PATH)
 
+func get_default_ws_endpoint() -> String:
+	# Windows releases can be configured alongside the executable without repacking.
+	if OS.has_feature("windows") and not OS.has_feature("editor"):
+		var release_cfg := ConfigFile.new()
+		var release_path := OS.get_executable_path().get_base_dir().path_join("multiplayer.cfg")
+		if release_cfg.load(release_path) == OK:
+			var endpoint := str(release_cfg.get_value("network", "ws_endpoint", "")).strip_edges()
+			if endpoint.begins_with("wss://") and endpoint.length() > 6:
+				return endpoint
+		return WINDOWS_AWS_WS_ENDPOINT
+	return DEFAULT_WS_ENDPOINT
+
 
 func load_ws_endpoint() -> String:
 	var cfg := ConfigFile.new()
+	var fallback := get_default_ws_endpoint()
 	if cfg.load(SETTINGS_PATH) == OK:
-		var val: String = str(cfg.get_value("network", "ws_endpoint", DEFAULT_WS_ENDPOINT)).strip_edges()
-		ws_endpoint = val if not val.is_empty() else DEFAULT_WS_ENDPOINT
+		var val: String = str(cfg.get_value("network", "ws_endpoint", fallback)).strip_edges()
+		# Older Windows installs may have saved the local development default.
+		if val == DEFAULT_WS_ENDPOINT and fallback.begins_with("wss://"):
+			val = fallback
+		ws_endpoint = val if not val.is_empty() else fallback
 	else:
-		ws_endpoint = DEFAULT_WS_ENDPOINT
+		ws_endpoint = fallback
 	return ws_endpoint
 
 

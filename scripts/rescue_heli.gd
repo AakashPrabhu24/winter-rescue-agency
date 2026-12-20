@@ -60,6 +60,8 @@ var engine_rpm: float = 0.0  # 0.0 to 1.0
 var _gravity: float = 9.8
 var _strobe_timer: float = 0.0
 var _nav_blink_timer: float = 0.0
+var _web_light_check_accum: float = 0.0
+var _web_omni_allowed: bool = false
 
 # Auto-hover state (holds altitude rock-steady when Space/Ctrl released)
 var _hover_target_y: float = 0.0
@@ -291,19 +293,33 @@ func _setup_volumetric_rotor_wash() -> void:
 	# Replace flat whitePuff02.png sprite with pure procedural volumetric FBM dust/snow clouds
 	if _rotor_wash == null:
 		return
-	var dust_sh: Shader = load("res://shaders/volumetric_dust.gdshader") as Shader
-	if dust_sh == null:
-		return
-	var dmat: ShaderMaterial = ShaderMaterial.new()
-	dmat.shader = dust_sh
-	dmat.set_shader_parameter("dust_color", Color(0.90, 0.94, 0.98, 0.62))
-	dmat.set_shader_parameter("noise_scale", 3.4)
-	dmat.set_shader_parameter("softness", 1.8)
-	dmat.set_shader_parameter("swirl_speed", 1.45)
+	var wash_mat: Material = null
+	if OS.has_feature("web"):
+		var std := StandardMaterial3D.new()
+		std.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		std.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		std.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		std.billboard_keep_scale = true
+		std.vertex_color_use_as_albedo = true
+		std.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		std.albedo_texture = load("res://assets/vfx/whitePuff01.png") as Texture2D
+		std.albedo_color = Color(0.90, 0.94, 0.98, 0.58)
+		wash_mat = std
+	else:
+		var dust_sh: Shader = load("res://shaders/volumetric_dust.gdshader") as Shader
+		if dust_sh == null:
+			return
+		var dmat: ShaderMaterial = ShaderMaterial.new()
+		dmat.shader = dust_sh
+		dmat.set_shader_parameter("dust_color", Color(0.90, 0.94, 0.98, 0.62))
+		dmat.set_shader_parameter("noise_scale", 3.4)
+		dmat.set_shader_parameter("softness", 1.8)
+		dmat.set_shader_parameter("swirl_speed", 1.45)
+		wash_mat = dmat
 
 	var q: QuadMesh = QuadMesh.new()
 	q.size = Vector2(3.6, 3.6)
-	q.material = dmat
+	q.material = wash_mat
 	_rotor_wash.draw_pass_1 = q
 	_rotor_wash.amount = 72
 	_rotor_wash.lifetime = 1.6
@@ -856,16 +872,35 @@ func _on_active_changed(active: bool) -> void:
 		_broadcast_heli_state("seats", true)
 
 
+func _is_web_omni_lights_allowed() -> bool:
+	if not OS.has_feature("web"):
+		return true
+	if engine_on or engine_rpm > 0.1 or (entity != null and entity.is_active):
+		return true
+	if is_inside_tree():
+		var ref_node: Node3D = null
+		if entity != null and is_instance_valid(entity._player_ref):
+			ref_node = entity._player_ref
+		elif get_parent() != null:
+			ref_node = get_parent().get_node_or_null("Player") as Node3D
+		if ref_node == null and get_viewport() != null:
+			ref_node = get_viewport().get_camera_3d()
+		if ref_node != null and is_instance_valid(ref_node):
+			return global_position.distance_squared_to(ref_node.global_position) <= 2025.0 # 45m
+	return false
+
+
 func _sync_lights_immediate() -> void:
 	var on: bool = entity != null and entity.lights_on
 	if _searchlight:
 		_searchlight.visible = on
+	_web_omni_allowed = _is_web_omni_lights_allowed()
 	if _cabin_light:
-		_cabin_light.visible = on or (entity != null and entity.is_active)
+		_cabin_light.visible = _web_omni_allowed and (on or (entity != null and entity.is_active))
 	if _nav_red:
-		_nav_red.visible = true
+		_nav_red.visible = _web_omni_allowed
 	if _nav_green:
-		_nav_green.visible = true
+		_nav_green.visible = _web_omni_allowed
 	if _strobe_light:
 		_strobe_light.visible = false
 
@@ -1108,19 +1143,39 @@ func _physics_process(delta: float) -> void:
 	# Strobe & blinking red/green wingtip nav lights
 	_strobe_timer += delta
 	_nav_blink_timer += delta
-	var lights_enabled: bool = (entity != null and entity.lights_on) or (entity != null and entity.siren_on) or engine_rpm > 0.15
-	if _strobe_light:
-		var blink: bool = fmod(_strobe_timer, 1.1) < 0.12
-		_strobe_light.visible = blink and lights_enabled
-	if _nav_red and _nav_green:
-		var nav_pulse: float = 1.0 if fmod(_nav_blink_timer, 1.6) < 0.95 else 0.28
-		var base_e: float = 2.6 if (entity != null and entity.lights_on) else 1.8
-		_nav_red.visible = lights_enabled
-		_nav_green.visible = lights_enabled
-		_nav_red.light_energy = base_e * nav_pulse
-		_nav_green.light_energy = base_e * nav_pulse
-	if _cabin_light:
-		_cabin_light.visible = (entity != null and entity.lights_on) or (entity != null and entity.is_active)
+	if OS.has_feature("web"):
+		_web_light_check_accum += delta
+		if engine_on or engine_rpm > 0.1 or (entity != null and entity.is_active):
+			_web_omni_allowed = true
+		elif _web_light_check_accum >= 0.25:
+			_web_light_check_accum = 0.0
+			_web_omni_allowed = _is_web_omni_lights_allowed()
+	else:
+		_web_omni_allowed = true
+
+	if not _web_omni_allowed:
+		if _strobe_light:
+			_strobe_light.visible = false
+		if _nav_red:
+			_nav_red.visible = false
+		if _nav_green:
+			_nav_green.visible = false
+		if _cabin_light:
+			_cabin_light.visible = false
+	else:
+		var lights_enabled: bool = (entity != null and entity.lights_on) or (entity != null and entity.siren_on) or engine_rpm > 0.15
+		if _strobe_light:
+			var blink: bool = fmod(_strobe_timer, 1.1) < 0.12
+			_strobe_light.visible = blink and lights_enabled
+		if _nav_red and _nav_green:
+			var nav_pulse: float = 1.0 if fmod(_nav_blink_timer, 1.6) < 0.95 else 0.28
+			var base_e: float = 2.6 if (entity != null and entity.lights_on) else 1.8
+			_nav_red.visible = lights_enabled
+			_nav_green.visible = lights_enabled
+			_nav_red.light_energy = base_e * nav_pulse
+			_nav_green.light_energy = base_e * nav_pulse
+		if _cabin_light:
+			_cabin_light.visible = (entity != null and entity.lights_on) or (entity != null and entity.is_active)
 
 	if entity:
 		var forward_spd: float = -linear_velocity.dot(global_transform.basis.z)

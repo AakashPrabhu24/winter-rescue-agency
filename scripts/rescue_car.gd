@@ -206,6 +206,7 @@ func _replace_with_car_pack_rig() -> void:
 					w.wheel_radius = wr
 			_kia_wheel_radius = wr
 			_setup_kia_wheel_rigs(raw)
+			_merge_kia_static_meshes(holder)
 
 			# Position emergency lightbar & brake/reverse lights flush on Tasman body
 			var bar_r := get_node_or_null("LightBarRed") as Node3D
@@ -412,17 +413,52 @@ func repair(amount: float) -> float:
 
 
 func _setup_volumetric_dust_fx() -> void:
-	# Replace flat smoke_01.png sprites with pure procedural volumetric FBM dust/snow clouds
-	var dust_sh := load("res://shaders/volumetric_dust.gdshader") as Shader
-	if dust_sh == null:
-		return
+	var is_web := OS.has_feature("web")
+	var tire_mat: Material = null
+	var exh_mat: Material = null
+	if is_web:
+		var puff_tex := load("res://assets/vfx/whitePuff01.png") as Texture2D
+		var std_tire := StandardMaterial3D.new()
+		std_tire.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		std_tire.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		std_tire.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		std_tire.billboard_keep_scale = true
+		std_tire.vertex_color_use_as_albedo = true
+		std_tire.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		std_tire.albedo_texture = puff_tex
+		std_tire.albedo_color = Color(0.88, 0.92, 0.96, 0.64)
+		tire_mat = std_tire
 
-	var tire_mat := ShaderMaterial.new()
-	tire_mat.shader = dust_sh
-	tire_mat.set_shader_parameter("dust_color", Color(0.88, 0.92, 0.96, 0.64))
-	tire_mat.set_shader_parameter("noise_scale", 3.8)
-	tire_mat.set_shader_parameter("softness", 1.9)
-	tire_mat.set_shader_parameter("swirl_speed", 1.2)
+		var std_exh := StandardMaterial3D.new()
+		std_exh.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		std_exh.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		std_exh.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		std_exh.billboard_keep_scale = true
+		std_exh.vertex_color_use_as_albedo = true
+		std_exh.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		std_exh.albedo_texture = puff_tex
+		std_exh.albedo_color = Color(0.78, 0.81, 0.86, 0.36)
+		exh_mat = std_exh
+	else:
+		# Replace flat smoke_01.png sprites with pure procedural volumetric FBM dust/snow clouds
+		var dust_sh := load("res://shaders/volumetric_dust.gdshader") as Shader
+		if dust_sh == null:
+			return
+		var sm_tire := ShaderMaterial.new()
+		sm_tire.shader = dust_sh
+		sm_tire.set_shader_parameter("dust_color", Color(0.88, 0.92, 0.96, 0.64))
+		sm_tire.set_shader_parameter("noise_scale", 3.8)
+		sm_tire.set_shader_parameter("softness", 1.9)
+		sm_tire.set_shader_parameter("swirl_speed", 1.2)
+		tire_mat = sm_tire
+
+		var sm_exh := ShaderMaterial.new()
+		sm_exh.shader = dust_sh
+		sm_exh.set_shader_parameter("dust_color", Color(0.78, 0.81, 0.86, 0.36))
+		sm_exh.set_shader_parameter("noise_scale", 3.2)
+		sm_exh.set_shader_parameter("softness", 2.1)
+		sm_exh.set_shader_parameter("swirl_speed", 0.75)
+		exh_mat = sm_exh
 
 	var tire_q := QuadMesh.new()
 	tire_q.size = Vector2(1.45, 1.45)
@@ -443,7 +479,7 @@ func _setup_volumetric_dust_fx() -> void:
 		if p == null:
 			continue
 		p.draw_pass_1 = tire_q
-		p.amount = 42
+		p.amount = 8 if is_web else 42
 		p.lifetime = 0.85
 		var pm := p.process_material as ParticleProcessMaterial
 		if pm:
@@ -457,17 +493,11 @@ func _setup_volumetric_dust_fx() -> void:
 			pm.color_ramp = tire_gt
 
 	if _exhaust:
-		var exh_mat := ShaderMaterial.new()
-		exh_mat.shader = dust_sh
-		exh_mat.set_shader_parameter("dust_color", Color(0.78, 0.81, 0.86, 0.36))
-		exh_mat.set_shader_parameter("noise_scale", 3.2)
-		exh_mat.set_shader_parameter("softness", 2.1)
-		exh_mat.set_shader_parameter("swirl_speed", 0.75)
 		var exh_q := QuadMesh.new()
 		exh_q.size = Vector2(0.85, 0.85)
 		exh_q.material = exh_mat
 		_exhaust.draw_pass_1 = exh_q
-		_exhaust.amount = 22
+		_exhaust.amount = 8 if is_web else 22
 		_exhaust.lifetime = 1.35
 		var epm := _exhaust.process_material as ParticleProcessMaterial
 		if epm:
@@ -540,6 +570,250 @@ func _collect_meshes(node: Node, out_list: Array[MeshInstance3D]) -> void:
 		out_list.append(node as MeshInstance3D)
 	for ch in node.get_children():
 		_collect_meshes(ch, out_list)
+
+
+func _get_relative_transform(node: Node3D, root: Node) -> Transform3D:
+	var xf := Transform3D.IDENTITY
+	var cur: Node = node
+	while cur != null and cur != root:
+		if cur is Node3D:
+			xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	return xf
+
+
+func _is_kia_mesh_excluded(mi: MeshInstance3D, holder: Node) -> bool:
+	if not mi.visible or mi.mesh == null:
+		return true
+	if mi.skin != null or mi.skeleton != NodePath(""):
+		return true
+	var cur: Node = mi
+	while cur != null and cur != holder:
+		var nm := String(cur.name).to_lower()
+		if nm.begins_with("steerpivot_") or nm.begins_with("spinpivot_"):
+			return true
+		if "glass" in nm or "wind" in nm:
+			return true
+		cur = cur.get_parent()
+	return false
+
+
+func _merge_kia_static_meshes(holder: Node3D) -> void:
+	var meshes: Array[MeshInstance3D] = []
+	_collect_meshes(holder, meshes)
+	if meshes.is_empty():
+		return
+
+	var buckets: Dictionary = {}
+	var merged_nodes: Array[MeshInstance3D] = []
+	var is_web := OS.has_feature("web")
+
+	for mi in meshes:
+		if _is_kia_mesh_excluded(mi, holder):
+			continue
+		var xf := _get_relative_transform(mi, holder)
+		var scount := mi.mesh.get_surface_count()
+		var kept_indices: Array[int] = []
+		var merged_any := false
+		for si in range(scount):
+			if mi.mesh.surface_get_primitive_type(si) != Mesh.PRIMITIVE_TRIANGLES:
+				kept_indices.append(si)
+				continue
+			var mat := mi.get_active_material(si)
+			if mat != null:
+				var mat_name := String(mat.resource_name).to_lower()
+				if "glass" in mat_name or "wind" in mat_name:
+					kept_indices.append(si)
+					continue
+			var arrays := mi.mesh.surface_get_arrays(si)
+			if arrays.is_empty() or arrays[Mesh.ARRAY_VERTEX] == null:
+				continue
+			var mat_id := mat.get_instance_id() if mat != null else 0
+			var c_shadow := GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if is_web else mi.cast_shadow
+			var bkey := "%d|%d" % [mat_id, int(c_shadow)]
+			if not buckets.has(bkey):
+				buckets[bkey] = {"mat": mat, "shadow": c_shadow, "pieces": []}
+			(buckets[bkey]["pieces"] as Array).append({"arrays": arrays, "xf": xf})
+			merged_any = true
+		if merged_any:
+			if kept_indices.is_empty():
+				merged_nodes.append(mi)
+			else:
+				var rem_mesh := ArrayMesh.new()
+				for ksi in kept_indices:
+					var karr := mi.mesh.surface_get_arrays(ksi)
+					var kmat := mi.get_active_material(ksi)
+					rem_mesh.add_surface_from_arrays(mi.mesh.surface_get_primitive_type(ksi), karr)
+					if kmat != null:
+						rem_mesh.surface_set_material(rem_mesh.get_surface_count() - 1, kmat)
+				mi.mesh = rem_mesh
+
+	if buckets.is_empty():
+		return
+
+	var merged_idx := 0
+	for bkey in buckets.keys():
+		var b: Dictionary = buckets[bkey] as Dictionary
+		var arr_mesh := _build_merged_array_mesh(b["pieces"] as Array, b["mat"] as Material)
+		if arr_mesh == null:
+			continue
+		var out_mi := MeshInstance3D.new()
+		out_mi.name = "KiaMerged_%d" % merged_idx
+		out_mi.mesh = arr_mesh
+		out_mi.cast_shadow = int(b["shadow"]) as GeometryInstance3D.ShadowCastingSetting
+		if is_web:
+			out_mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		holder.add_child(out_mi)
+		merged_idx += 1
+
+	for old_mi in merged_nodes:
+		if is_instance_valid(old_mi):
+			if old_mi.get_child_count() == 0:
+				old_mi.queue_free()
+			else:
+				old_mi.mesh = null
+				old_mi.visible = false
+
+	print("[RescueCar] Merged Kia Tasman static meshes: %d source -> %d material batches." % [merged_nodes.size(), merged_idx])
+
+
+func _build_merged_array_mesh(pieces: Array, mat: Material) -> ArrayMesh:
+	var any_norm := false
+	var any_uv := false
+	var any_uv2 := false
+	var any_col := false
+	var any_tan := false
+	for p_v in pieces:
+		var arrays: Array = (p_v as Dictionary)["arrays"] as Array
+		if arrays[Mesh.ARRAY_NORMAL] != null:
+			any_norm = true
+		if arrays[Mesh.ARRAY_TEX_UV] != null:
+			any_uv = true
+		if arrays[Mesh.ARRAY_TEX_UV2] != null:
+			any_uv2 = true
+		if arrays[Mesh.ARRAY_COLOR] != null:
+			any_col = true
+		if arrays[Mesh.ARRAY_TANGENT] != null:
+			any_tan = true
+
+	var out_verts := PackedVector3Array()
+	var out_norms := PackedVector3Array()
+	var out_uvs := PackedVector2Array()
+	var out_uv2s := PackedVector2Array()
+	var out_cols := PackedColorArray()
+	var out_tans := PackedFloat32Array()
+	var out_idxs := PackedInt32Array()
+
+	for p_v in pieces:
+		var p: Dictionary = p_v as Dictionary
+		var arrays: Array = p["arrays"] as Array
+		var xf: Transform3D = p["xf"] as Transform3D
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var vcount := verts.size()
+		if vcount == 0:
+			continue
+		var det := xf.basis.determinant()
+		var flip_winding := det < 0.0
+		var n_basis := xf.basis.inverse().transposed() if absf(det) > 1e-8 else xf.basis
+
+		var base_v := out_verts.size()
+		out_verts.resize(base_v + vcount)
+		for vi in range(vcount):
+			out_verts[base_v + vi] = xf * verts[vi]
+
+		if any_norm:
+			var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL] if arrays[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+			var has_n := norms.size() == vcount
+			out_norms.resize(base_v + vcount)
+			for vi in range(vcount):
+				out_norms[base_v + vi] = (n_basis * norms[vi]).normalized() if has_n else Vector3.UP
+
+		if any_uv:
+			var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV] if arrays[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
+			var has_u := uvs.size() == vcount
+			out_uvs.resize(base_v + vcount)
+			for vi in range(vcount):
+				out_uvs[base_v + vi] = uvs[vi] if has_u else Vector2.ZERO
+
+		if any_uv2:
+			var uv2s: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2] if arrays[Mesh.ARRAY_TEX_UV2] != null else PackedVector2Array()
+			var has_u2 := uv2s.size() == vcount
+			out_uv2s.resize(base_v + vcount)
+			for vi in range(vcount):
+				out_uv2s[base_v + vi] = uv2s[vi] if has_u2 else Vector2.ZERO
+
+		if any_col:
+			var cols: PackedColorArray = arrays[Mesh.ARRAY_COLOR] if arrays[Mesh.ARRAY_COLOR] != null else PackedColorArray()
+			var has_c := cols.size() == vcount
+			out_cols.resize(base_v + vcount)
+			for vi in range(vcount):
+				out_cols[base_v + vi] = cols[vi] if has_c else Color.WHITE
+
+		if any_tan:
+			var tans: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT] if arrays[Mesh.ARRAY_TANGENT] != null else PackedFloat32Array()
+			var has_t := tans.size() == vcount * 4
+			out_tans.resize((base_v + vcount) * 4)
+			for vi in range(vcount):
+				var dst := (base_v + vi) * 4
+				if has_t:
+					var src := vi * 4
+					var tv := (xf.basis * Vector3(tans[src], tans[src + 1], tans[src + 2])).normalized()
+					out_tans[dst] = tv.x
+					out_tans[dst + 1] = tv.y
+					out_tans[dst + 2] = tv.z
+					out_tans[dst + 3] = -tans[src + 3] if flip_winding else tans[src + 3]
+				else:
+					out_tans[dst] = 1.0
+					out_tans[dst + 1] = 0.0
+					out_tans[dst + 2] = 0.0
+					out_tans[dst + 3] = 1.0
+
+		var idxs: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+		var base_i := out_idxs.size()
+		if idxs.size() >= 3:
+			var icount := idxs.size()
+			out_idxs.resize(base_i + icount)
+			if flip_winding:
+				for ti in range(0, icount - 2, 3):
+					out_idxs[base_i + ti] = base_v + idxs[ti]
+					out_idxs[base_i + ti + 1] = base_v + idxs[ti + 2]
+					out_idxs[base_i + ti + 2] = base_v + idxs[ti + 1]
+			else:
+				for ii in range(icount):
+					out_idxs[base_i + ii] = base_v + idxs[ii]
+		else:
+			out_idxs.resize(base_i + vcount)
+			if flip_winding:
+				for ti in range(0, vcount - 2, 3):
+					out_idxs[base_i + ti] = base_v + ti
+					out_idxs[base_i + ti + 1] = base_v + ti + 2
+					out_idxs[base_i + ti + 2] = base_v + ti + 1
+			else:
+				for vi in range(vcount):
+					out_idxs[base_i + vi] = base_v + vi
+
+	if out_verts.is_empty():
+		return null
+	var out_arrays: Array = []
+	out_arrays.resize(Mesh.ARRAY_MAX)
+	out_arrays[Mesh.ARRAY_VERTEX] = out_verts
+	if any_norm:
+		out_arrays[Mesh.ARRAY_NORMAL] = out_norms
+	if any_uv:
+		out_arrays[Mesh.ARRAY_TEX_UV] = out_uvs
+	if any_uv2:
+		out_arrays[Mesh.ARRAY_TEX_UV2] = out_uv2s
+	if any_col:
+		out_arrays[Mesh.ARRAY_COLOR] = out_cols
+	if any_tan:
+		out_arrays[Mesh.ARRAY_TANGENT] = out_tans
+	out_arrays[Mesh.ARRAY_INDEX] = out_idxs
+
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, out_arrays)
+	if mat != null:
+		mesh.surface_set_material(0, mat)
+	return mesh
 
 
 func _setup_light_meshes() -> void:

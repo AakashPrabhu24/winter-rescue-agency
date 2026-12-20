@@ -70,6 +70,13 @@ const VARIANT_KEYS: Array[String] = [
 static var _cached_pack: PackedScene = null
 static var _cache_root: Node3D = null
 
+static func release_cache() -> void:
+	# Free the unattached source node before the rendering server shuts down.
+	if is_instance_valid(_cache_root):
+		_cache_root.free()
+	_cache_root = null
+	_cached_pack = null
+
 
 static func _ensure_source() -> Node3D:
 	if _cache_root != null and is_instance_valid(_cache_root):

@@ -47,6 +47,13 @@ var _tex_size: Vector2 = Vector2(1024.0, 1024.0)
 var _remote_players: Dictionary = {}
 var _ai_route_points: Array[Vector3] = []
 var _ai_route_mode: String = "car"
+const MINIMAP_REFRESH_INTERVAL: float = 0.066
+var _redraw_accum: float = 0.0
+var _last_focus_pos: Vector3 = Vector3(1e9, 1e9, 1e9)
+var _last_focus_yaw: float = 1e9
+var _last_mission_active: bool = false
+var _last_objective_pos: Vector3 = Vector3.ZERO
+var _minimap_dirty: bool = true
 
 
 func set_ai_route(points: Array, mode: String = "car") -> void:
@@ -55,12 +62,14 @@ func set_ai_route(points: Array, mode: String = "car") -> void:
 		if p is Vector3:
 			_ai_route_points.append(p as Vector3)
 	_ai_route_mode = mode.to_lower()
+	_minimap_dirty = true
 	if _blip_layer != null:
 		_blip_layer.queue_redraw()
 
 
 func set_remote_players(peers: Dictionary) -> void:
 	_remote_players = peers.duplicate()
+	_minimap_dirty = true
 	if _blip_layer != null:
 		_blip_layer.queue_redraw()
 
@@ -171,6 +180,8 @@ func toggle_expand() -> void:
 	_expanded = not _expanded
 	_map_px = EXPANDED_PX if _expanded else COMPACT_PX
 	_view_span_m = EXPANDED_VIEW_M if _expanded else COMPACT_VIEW_M
+	_minimap_dirty = true
+	_redraw_accum = 0.0
 	_update_layout()
 	_update_atlas_region()
 	if _blip_layer != null:
@@ -208,6 +219,34 @@ func _get_focus_node() -> Node3D:
 
 func _process(delta: float) -> void:
 	_pulse_time += delta
+	_redraw_accum += delta
+	if _redraw_accum < MINIMAP_REFRESH_INTERVAL and not _minimap_dirty:
+		return
+
+	var focus: Node3D = _get_focus_node()
+	var obj_info: Dictionary = _get_active_objective_pos_safe()
+	var m_active: bool = bool(obj_info["active"])
+	var m_pos: Vector3 = obj_info["pos"] as Vector3
+
+	var moved := false
+	var rotated := false
+	if focus != null:
+		moved = focus.global_position.distance_squared_to(_last_focus_pos) > 0.25
+		rotated = absf(angle_difference(focus.global_rotation.y, _last_focus_yaw)) > 0.03
+	var mission_changed := (m_active != _last_mission_active) or (m_active and m_pos.distance_squared_to(_last_objective_pos) > 0.25)
+	var needs_pulse_redraw := m_active or not _remote_players.is_empty()
+
+	if not _minimap_dirty and not moved and not rotated and not mission_changed and not needs_pulse_redraw:
+		return
+
+	_redraw_accum = 0.0
+	_minimap_dirty = false
+	if focus != null:
+		_last_focus_pos = focus.global_position
+		_last_focus_yaw = focus.global_rotation.y
+	_last_mission_active = m_active
+	_last_objective_pos = m_pos
+
 	_update_atlas_region()
 	if _blip_layer != null:
 		_blip_layer.queue_redraw()
