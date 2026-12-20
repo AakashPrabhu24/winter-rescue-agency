@@ -21,7 +21,7 @@ import re
 import struct
 import uuid
 
-WS_MAGIC_GUID = "258EAFA5-E5DA-47CA-C5AB-0DC85B111B3C"
+WS_MAGIC_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_PLAYERS = 4
 ROOM_CODE_RE = re.compile(r"^[A-Z]{4}$")
 
@@ -165,6 +165,11 @@ class RescueRelayServer:
             return
 
         action = str(body.get("action", "")).strip()
+
+        if action == "ping":
+            import time as _time
+            await conn.send_json({"type": "pong", "ts": int(_time.time())})
+            return
 
         if action == "create_room":
             if conn.room_code and conn.player_id:
@@ -378,6 +383,50 @@ class RescueRelayServer:
             payload["completed_at"] = completed_at
             payload["leaderboard_saved"] = True
             await self._broadcast_room(room_code, payload)
+            return
+
+        if action == "plan_route":
+            mode = str(body.get("mode", "car")).strip().lower()
+            if mode not in ("car", "heli"):
+                mode = "car"
+            event_type = str(body.get("event_type", "AVALANCHE_RESCUE")).strip().upper()
+            sector = str(body.get("sector", "Mountain Sector")).strip()[:64]
+            raw_start = body.get("start_pos")
+            raw_target = body.get("target_pos")
+            start = [float(raw_start[0]), float(raw_start[1]), float(raw_start[2])] if isinstance(raw_start, list) and len(raw_start) >= 3 else [15.0, 31.5, -24.0]
+            target = [float(raw_target[0]), float(raw_target[1]), float(raw_target[2])] if isinstance(raw_target, list) and len(raw_target) >= 3 else [-165.0, 24.5, 224.0]
+            wps = [{"name": "Start", "x": round(start[0], 2), "y": round(start[1], 2), "z": round(start[2], 2)}]
+            if mode == "heli":
+                cruise_y = round(max(start[1], target[1]) + 42.0, 2)
+                wps.append({"name": "Climb Corridor", "x": round(start[0] + (target[0] - start[0]) * 0.15, 2), "y": cruise_y, "z": round(start[2] + (target[2] - start[2]) * 0.15, 2)})
+                wps.append({"name": "High Ridge Approach", "x": round(start[0] + (target[0] - start[0]) * 0.82, 2), "y": cruise_y, "z": round(start[2] + (target[2] - start[2]) * 0.82, 2)})
+                speed_mps = 38.0
+                reason = f"Direct high-altitude aerial corridor clearing terrain for {event_type.replace('_', ' ').title()}."
+            else:
+                speed_mps = 22.0
+                reason = f"Local road-network route to {sector or 'sector'}."
+            wps.append({"name": sector or "Emergency Site", "x": round(target[0], 2), "y": round(target[1], 2), "z": round(target[2], 2)})
+            dist_m = 0.0
+            for i in range(1, len(wps)):
+                a, b = wps[i - 1], wps[i]
+                dist_m += ((b["x"] - a["x"]) ** 2 + (b["y"] - a["y"]) ** 2 + (b["z"] - a["z"]) ** 2) ** 0.5
+            dist_m = round(dist_m, 1)
+            await self._broadcast_room(room_code, {
+                "type": "route_planned",
+                "room_code": room_code,
+                "player_id": player_id,
+                "route": {
+                    "mode": mode,
+                    "event_type": event_type,
+                    "source": "fallback",
+                    "model_id": "local-relay-fallback",
+                    "distance_m": dist_m,
+                    "eta_sec": max(8, int(round(dist_m / speed_mps))),
+                    "risk_level": "HIGH" if event_type == "BRIDGE_RESCUE" else "MEDIUM",
+                    "recommended_mode_reason": reason,
+                    "waypoints": wps,
+                },
+            })
             return
 
         await self._send_error(conn, "INVALID_ACTION", f"Unsupported action '{action}'.")

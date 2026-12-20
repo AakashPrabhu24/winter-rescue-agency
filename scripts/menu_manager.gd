@@ -1,7 +1,10 @@
 extends Control
 
+const GAME_WORLD_SCENE_PATH: String = "res://scenes/game_world.tscn"
+
 enum Screen {
 	MAIN_MENU,
+	SOLO_CHARACTER_SELECT,
 	MULTIPLAYER,
 	LIVE_LOBBY,
 	HOW_TO_PLAY,
@@ -16,19 +19,17 @@ const SLOT_DEFS := [
 ]
 
 var _rail: PanelContainer
+var _loading_label: Label
 var _panels: Dictionary = {}
 var _active_screen: Screen = Screen.MAIN_MENU
 var _nm_bound: bool = false
+var _world_scene_load_requested: bool = false
+var _waiting_for_world_scene: bool = false
 
 # Live day/night widget refs
 var _day_night: DayNightSystem
-var _time_widget: Control
-var _clock_lbl: Label
-var _phase_lbl: Label
-var _cycle_bar: ProgressBar
-var _phase_btns: Dictionary = {}
-var _speed_text_btn: Button
 var _ui_hidden: bool = false
+var _solo_character_select: OptionButton
 
 # Multiplayer Setup controls
 var _mp_name_input: LineEdit
@@ -51,6 +52,9 @@ var _lobby_start_label: Label
 func _ready() -> void:
 	Engine.time_scale = 1.0
 	get_tree().paused = false
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio:
+		audio.play_music("menu", 0.8)
 	var cg := get_node_or_null("/root/CursorGuard")
 	if cg and cg.has_method("unlock_cursor"):
 		cg.call("unlock_cursor")
@@ -58,20 +62,123 @@ func _ready() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 	_find_day_night()
+	if OS.has_feature("web"):
+		_optimize_menu_backdrop_for_web()
 	_build_sidebar_rail()
 	_build_all_screens()
-	_build_time_widget()
 	_bind_network_manager()
 	_show_screen(Screen.MAIN_MENU)
+	_build_loading_overlay()
 
-	if _day_night:
-		_day_night.time_updated.connect(_on_time_updated)
-		_on_time_updated(
-			_day_night.time_of_day,
-			_day_night.get_phase_label(),
-			_day_night.get_clock_string(),
-			_day_night.get_night_factor()
-		)
+
+func _process(_delta: float) -> void:
+	if not _waiting_for_world_scene:
+		return
+	var progress: Array = []
+	var status := ResourceLoader.load_threaded_get_status(GAME_WORLD_SCENE_PATH, progress)
+	if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		var ratio: float = float(progress[0]) if not progress.is_empty() else 0.0
+		_loading_label.text = "PREPARING THE FIELD  ·  %d%%" % int(round(ratio * 100.0))
+		return
+	if status == ResourceLoader.THREAD_LOAD_LOADED:
+		var world_scene := ResourceLoader.load_threaded_get(GAME_WORLD_SCENE_PATH) as PackedScene
+		if world_scene:
+			_finish_game_world_transition(world_scene)
+			return
+	# A platform may not support threaded scene loading. Fall back only at the
+	# transition, after the player has requested to enter the world.
+	var fallback_scene := load(GAME_WORLD_SCENE_PATH) as PackedScene
+	if fallback_scene:
+		_finish_game_world_transition(fallback_scene)
+	else:
+		_waiting_for_world_scene = false
+		_loading_label.text = "WORLD LOAD FAILED  ·  PLEASE RELOAD"
+		_rail.visible = true
+
+
+func _build_loading_overlay() -> void:
+	_loading_label = Label.new()
+	_loading_label.visible = false
+	_loading_label.z_index = 100
+	_loading_label.set_anchors_preset(Control.PRESET_CENTER)
+	_loading_label.offset_left = -190.0
+	_loading_label.offset_top = 150.0
+	_loading_label.offset_right = 190.0
+	_loading_label.offset_bottom = 190.0
+	_loading_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_loading_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_loading_label.add_theme_font_size_override("font_size", 16)
+	_loading_label.add_theme_color_override("font_color", RescueUITheme.TEXT_PRIMARY)
+	add_child(_loading_label)
+
+
+func _request_game_world_preload() -> void:
+	var status := ResourceLoader.load_threaded_get_status(GAME_WORLD_SCENE_PATH)
+	if status == ResourceLoader.THREAD_LOAD_IN_PROGRESS or status == ResourceLoader.THREAD_LOAD_LOADED:
+		_world_scene_load_requested = true
+		return
+	_world_scene_load_requested = ResourceLoader.load_threaded_request(GAME_WORLD_SCENE_PATH, "PackedScene") == OK
+
+
+func _start_game_world_transition() -> void:
+	var progress: Array = []
+	var status := ResourceLoader.load_threaded_get_status(GAME_WORLD_SCENE_PATH, progress)
+	if status == ResourceLoader.THREAD_LOAD_LOADED:
+		var world_scene := ResourceLoader.load_threaded_get(GAME_WORLD_SCENE_PATH) as PackedScene
+		if world_scene:
+			_finish_game_world_transition(world_scene)
+			return
+	if not _world_scene_load_requested:
+		_request_game_world_preload()
+		status = ResourceLoader.load_threaded_get_status(GAME_WORLD_SCENE_PATH, progress)
+		if status == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			var direct_scene := load(GAME_WORLD_SCENE_PATH) as PackedScene
+			if direct_scene:
+				_finish_game_world_transition(direct_scene)
+			return
+	_waiting_for_world_scene = true
+	_rail.visible = false
+	_loading_label.visible = true
+	_loading_label.text = "PREPARING THE FIELD  ·  %d%%" % int(round((float(progress[0]) if not progress.is_empty() else 0.0) * 100.0))
+
+
+func _finish_game_world_transition(world_scene: PackedScene) -> void:
+	_waiting_for_world_scene = false
+	_loading_label.visible = false
+	get_tree().change_scene_to_packed(world_scene)
+
+
+func _optimize_menu_backdrop_for_web() -> void:
+	var vp := get_viewport()
+	if vp:
+		vp.msaa_3d = Viewport.MSAA_DISABLED
+		vp.scaling_3d_scale = 0.75
+	var root_node := get_tree().current_scene
+	if root_node == null and get_parent() and get_parent().get_parent():
+		root_node = get_parent().get_parent()
+	if root_node == null:
+		return
+	var bg := root_node.get_node_or_null("Background3D")
+	if bg == null:
+		return
+	var snow := bg.get_node_or_null("FallingSnow") as GPUParticles3D
+	if snow:
+		snow.emitting = false
+		snow.visible = false
+	var sun := bg.get_node_or_null("SunLight") as DirectionalLight3D
+	if sun:
+		sun.shadow_enabled = false
+	var cam := bg.get_node_or_null("Camera3D") as Camera3D
+	if cam:
+		cam.far = 260.0
+	var env_node := bg.get_node_or_null("WorldEnvironment") as WorldEnvironment
+	if env_node and env_node.environment:
+		env_node.environment.glow_enabled = false
+	for lt in bg.find_children("*", "Light3D", true, false):
+		if lt is OmniLight3D or lt is SpotLight3D:
+			(lt as Light3D).shadow_enabled = false
+	for mi in bg.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _gs() -> Node:
@@ -129,8 +236,6 @@ func _toggle_ui_visibility() -> void:
 	_ui_hidden = not _ui_hidden
 	if _rail:
 		_rail.visible = not _ui_hidden
-	if _time_widget:
-		_time_widget.visible = not _ui_hidden
 
 
 func _build_sidebar_rail() -> void:
@@ -156,6 +261,7 @@ func _build_sidebar_rail() -> void:
 
 func _build_all_screens() -> void:
 	_panels[Screen.MAIN_MENU] = _build_main_menu()
+	_panels[Screen.SOLO_CHARACTER_SELECT] = _build_solo_character_select()
 	_panels[Screen.MULTIPLAYER] = _build_multiplayer()
 	_panels[Screen.LIVE_LOBBY] = _build_live_lobby()
 	_panels[Screen.HOW_TO_PLAY] = _build_how_to_play()
@@ -169,6 +275,9 @@ func _show_screen(screen: Screen) -> void:
 	_active_screen = screen
 	for key in _panels:
 		_panels[key].visible = (key == screen)
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio:
+		audio.play_music("menu", 0.65)
 
 
 func _make_screen_root() -> VBoxContainer:
@@ -244,6 +353,14 @@ func _add_glyph_button(
 	btn.custom_minimum_size = Vector2(316 if primary else int(330.0 * width_ratio), 52 if primary else 40)
 	RescueUITheme.style_button(btn, primary, RescueUITheme.ACCENT_PRIMARY, 19 if primary else 15)
 	btn.pressed.connect(callback)
+	btn.pressed.connect(func() -> void:
+		var audio := get_node_or_null("/root/AudioManager")
+		if audio: audio.play_ui_click()
+	)
+	btn.mouse_entered.connect(func() -> void:
+		var audio := get_node_or_null("/root/AudioManager")
+		if audio: audio.play_ui_hover()
+	)
 
 	var row := HBoxContainer.new()
 	row.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -292,147 +409,6 @@ func _make_field_label(text: String) -> Label:
 	return lbl
 
 
-func _build_bottom_utility_bar() -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 8)
-
-	var phase_btn := Button.new()
-	phase_btn.custom_minimum_size = Vector2(36, 32)
-	phase_btn.tooltip_text = "Cycle Time of Day [N]"
-	RescueUITheme.style_button(phase_btn, false, RescueUITheme.ACCENT_PRIMARY, 12)
-	var ph_cc := CenterContainer.new()
-	ph_cc.set_anchors_preset(Control.PRESET_FULL_RECT)
-	ph_cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ph_cc.add_child(RescueUITheme.GlyphIcon.new("phase", Color(0.68, 0.72, 0.96), Vector2(18, 18)))
-	phase_btn.add_child(ph_cc)
-	phase_btn.pressed.connect(func():
-		if _day_night:
-			_day_night.cycle_phase()
-	)
-	row.add_child(phase_btn)
-
-	var rec_btn := Button.new()
-	rec_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rec_btn.custom_minimum_size = Vector2(0, 32)
-	RescueUITheme.style_button(rec_btn, false, RescueUITheme.ACCENT_LIME, 11)
-	var rec_row := HBoxContainer.new()
-	rec_row.set_anchors_preset(Control.PRESET_FULL_RECT)
-	rec_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	rec_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rec_row.add_theme_constant_override("separation", 6)
-	rec_row.add_child(RescueUITheme.GlyphIcon.new("record", RescueUITheme.ACCENT_LIME, Vector2(14, 14)))
-	var rec_lbl := Label.new()
-	rec_lbl.text = "HIDE UI · RECORD [H]"
-	rec_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var uf := RescueUITheme.get_ui_font()
-	if uf:
-		rec_lbl.add_theme_font_override("font", uf)
-	rec_lbl.add_theme_font_size_override("font_size", 11)
-	rec_lbl.add_theme_color_override("font_color", RescueUITheme.ACCENT_LIME)
-	rec_row.add_child(rec_lbl)
-	rec_btn.add_child(rec_row)
-	rec_btn.pressed.connect(_toggle_ui_visibility)
-	row.add_child(rec_btn)
-
-	_speed_text_btn = Button.new()
-	_speed_text_btn.text = "12×"
-	_speed_text_btn.custom_minimum_size = Vector2(44, 32)
-	_speed_text_btn.tooltip_text = "Cycle Timelapse Speed [T]"
-	RescueUITheme.style_button(_speed_text_btn, false, RescueUITheme.ACCENT_CYAN, 11)
-	_speed_text_btn.add_theme_color_override("font_color", RescueUITheme.ACCENT_CYAN)
-	_speed_text_btn.pressed.connect(func():
-		if _day_night:
-			_day_night.cycle_speed()
-	)
-	row.add_child(_speed_text_btn)
-
-	return row
-
-
-func _build_time_widget() -> void:
-	var card := PanelContainer.new()
-	card.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	card.offset_left = -286.0
-	card.offset_right = -24.0
-	card.offset_top = 20.0
-	card.offset_bottom = 96.0
-	card.add_theme_stylebox_override(
-		"panel",
-		RescueUITheme.make_sharp_box(Color(0.11, 0.11, 0.125, 0.86), Color(0.78, 0.45, 0.96, 0.35), 12, 9, 1)
-	)
-	add_child(card)
-	_time_widget = card
-
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 6)
-	card.add_child(vb)
-
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 8)
-	vb.add_child(top)
-
-	var uf := RescueUITheme.get_ui_font()
-	_clock_lbl = Label.new()
-	_clock_lbl.text = "16:55"
-	if uf:
-		_clock_lbl.add_theme_font_override("font", uf)
-	_clock_lbl.add_theme_font_size_override("font_size", 16)
-	_clock_lbl.add_theme_color_override("font_color", RescueUITheme.TEXT_PRIMARY)
-	top.add_child(_clock_lbl)
-
-	_phase_lbl = Label.new()
-	_phase_lbl.text = "EVENING"
-	_phase_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	if uf:
-		_phase_lbl.add_theme_font_override("font", uf)
-	_phase_lbl.add_theme_font_size_override("font_size", 11)
-	_phase_lbl.add_theme_color_override("font_color", RescueUITheme.ACCENT_PRIMARY)
-	top.add_child(_phase_lbl)
-
-	_cycle_bar = RescueUITheme.make_progress_bar(RescueUITheme.ACCENT_PRIMARY, 3)
-	_cycle_bar.min_value = 0.0
-	_cycle_bar.max_value = 1.0
-	vb.add_child(_cycle_bar)
-
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 4)
-	vb.add_child(row)
-	for entry in [["DAWN", "dawn"], ["DAY", "noon"], ["EVENING", "evening"], ["NIGHT", "night"]]:
-		var btn := Button.new()
-		btn.text = entry[0]
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var phase_key: String = entry[1]
-		RescueUITheme.style_pill_button(btn, false, RescueUITheme.ACCENT_PRIMARY)
-		btn.pressed.connect(func():
-			if _day_night:
-				_day_night.jump_to_phase(phase_key)
-		)
-		row.add_child(btn)
-		_phase_btns[phase_key] = btn
-
-
-func _on_time_updated(t: float, phase_label: String, clock_text: String, _nf: float) -> void:
-	if _clock_lbl:
-		_clock_lbl.text = clock_text
-	if _phase_lbl:
-		_phase_lbl.text = phase_label
-		_phase_lbl.add_theme_color_override("font_color", RescueUITheme.ACCENT_TITLE)
-	if _cycle_bar:
-		_cycle_bar.value = t
-	if _speed_text_btn and _day_night:
-		_speed_text_btn.text = "%.0f×" % _day_night.speed_multiplier
-	for key in _phase_btns.keys():
-		var pkey: String = str(key)
-		var is_active: bool = (
-			(pkey == "dawn" and phase_label == "DAWN")
-			or (pkey == "noon" and (phase_label == "DAY" or phase_label == "MORNING"))
-			or (pkey == "evening" and (phase_label == "EVENING" or phase_label == "GOLDEN HOUR" or phase_label == "DUSK"))
-			or (pkey == "night" and phase_label == "NIGHT")
-		)
-		RescueUITheme.style_pill_button(_phase_btns[pkey], is_active, RescueUITheme.ACCENT_PRIMARY)
-
-
 # --- 1. Main Menu ---
 func _build_main_menu() -> Control:
 	var vb := _make_screen_root()
@@ -446,11 +422,9 @@ func _build_main_menu() -> Control:
 	_add_glyph_button(vb, "HOW TO PLAY", func(): _show_screen(Screen.HOW_TO_PLAY), false, "join", 0.72)
 	_add_glyph_button(vb, "OPTIONS", func(): _show_screen(Screen.OPTIONS), false, "options", 0.72)
 	if not OS.has_feature("web"):
-		_add_glyph_button(vb, "TRAINING", func(): get_tree().change_scene_to_file("res://scenes/tutorial_room.tscn"), false, "training", 0.72)
 		_add_glyph_button(vb, "EXIT", func(): get_tree().quit(), false, "exit", 0.72)
 
 	_add_spacer(vb, true, 10)
-	vb.add_child(_build_bottom_utility_bar())
 	return vb
 
 
@@ -461,7 +435,54 @@ func _on_solo_play_pressed() -> void:
 			gs.call("reset_multiplayer_session")
 		if gs.has_method("set_multiplayer_role"):
 			gs.call("set_multiplayer_role", "rescuer")
-	get_tree().change_scene_to_file("res://scenes/game_world.tscn")
+	_show_screen(Screen.SOLO_CHARACTER_SELECT)
+	_request_game_world_preload()
+
+
+func _build_solo_character_select() -> Control:
+	var vb := _make_screen_root()
+	vb.add_child(_build_hero_title("SOLO", "CHARACTER", true))
+	var hint := _make_field_label("Solo: play as BOTH Receptionist & Rescuer")
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(hint)
+	_solo_character_select = OptionButton.new()
+	_solo_character_select.custom_minimum_size = Vector2(280, 42)
+	_solo_character_select.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	RescueUITheme.style_button(_solo_character_select, false, RescueUITheme.ACCENT_CYAN, 13)
+	var gs := _gs()
+	var options: Array[Dictionary] = gs.call("get_solo_character_options") if gs and gs.has_method("get_solo_character_options") else []
+	var selected_idx: int = 0
+	for i in range(options.size()):
+		var option: Dictionary = options[i]
+		_solo_character_select.add_item(String(option.get("name", "Character")))
+		if gs and String(option.get("path", "")) == String(gs.get("solo_character_model")):
+			selected_idx = i
+	_solo_character_select.select(selected_idx)
+	_solo_character_select.item_selected.connect(_on_solo_character_selected)
+	vb.add_child(_solo_character_select)
+	_add_spacer(vb, false, 4)
+	_add_glyph_button(vb, "START SOLO", _on_start_solo_pressed, true, "primary", 0.96)
+	_add_glyph_button(vb, "BACK", func(): _show_screen(Screen.MAIN_MENU), false, "back", 0.72)
+	return vb
+
+
+func _on_solo_character_selected(index: int) -> void:
+	var gs := _gs()
+	if gs == null or not gs.has_method("get_solo_character_options"):
+		return
+	var options: Array[Dictionary] = gs.call("get_solo_character_options")
+	if index >= 0 and index < options.size() and gs.has_method("set_solo_character"):
+		gs.call("set_solo_character", String(options[index].get("path", "")))
+
+
+func _on_start_solo_pressed() -> void:
+	var gs := _gs()
+	if gs:
+		if gs.has_method("reset_multiplayer_session"):
+			gs.call("reset_multiplayer_session")
+		if _solo_character_select:
+			_on_solo_character_selected(_solo_character_select.selected)
+	_start_game_world_transition()
 
 
 func _on_open_multiplayer_pressed() -> void:
@@ -476,6 +497,7 @@ func _on_open_multiplayer_pressed() -> void:
 	if _mp_status_label:
 		_mp_status_label.text = ""
 	_show_screen(Screen.MULTIPLAYER)
+	_request_game_world_preload()
 
 
 # --- 2. Multiplayer Setup Screen ---
@@ -655,6 +677,9 @@ func _build_live_lobby() -> Control:
 	_lobby_conn_badge.add_theme_color_override("font_color", RescueUITheme.ACCENT_AMBER)
 	hdr.add_child(_lobby_conn_badge)
 	vb.add_child(hdr)
+	var role_hint := _make_field_label("4 seats · exactly 1 Receptionist · 3 Rescuers")
+	role_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(role_hint)
 
 	_lobby_slots_box = VBoxContainer.new()
 	_lobby_slots_box.add_theme_constant_override("separation", 7)
@@ -745,7 +770,10 @@ func _on_slot_clicked(slot_idx: int) -> void:
 				return
 			if _lobby_status_label:
 				_lobby_status_label.add_theme_color_override("font_color", Color(1.0, 0.48, 0.56))
-				_lobby_status_label.text = "Slot %d is already claimed by %s." % [slot_idx + 1, str(entry.get("name", "Player"))]
+				if slot_idx == 0:
+					_lobby_status_label.text = "The single Receptionist seat is already claimed by %s." % str(entry.get("name", "Player"))
+				else:
+					_lobby_status_label.text = "Slot %d is already claimed by %s." % [slot_idx + 1, str(entry.get("name", "Player"))]
 			return
 
 	if _lobby_status_label:
@@ -929,7 +957,7 @@ func _on_nm_game_started(start_payload: Dictionary) -> void:
 			var lp = gs.get("lobby_players")
 			if lp is Dictionary:
 				_sync_local_player_from_lobby(lp)
-	get_tree().change_scene_to_file("res://scenes/game_world.tscn")
+	_start_game_world_transition()
 
 
 func _on_nm_server_error(code: String, message: String) -> void:
@@ -969,10 +997,12 @@ func _build_how_to_play() -> Control:
 	var vb := _make_screen_root()
 	vb.add_child(_build_hero_title("FIELD", "GUIDE", true))
 	var info := Label.new()
-	info.text = "• Co-op Roles (Lobby-Locked):\n  - Receptionist (Business Man.glb): Operates HQ Dispatch Desk [F], accepts emergency calls, and forwards missions to the field crew.\n  - Rescuers (Swat.glb): Field & 3-Seat Helicopter crew — drive Rescue Truck, fly & rappel from Rescue Heli, dig snow, break ice, and stabilize victims.\n• Hotbar Tools: [1-9] Select Tool (Spade, Pickaxe, Medkit, Flare, Flashlight, etc.)\n• Move: WASD · Mouse Look · [C/V] 1P/3P Cam\n• Vehicles & Heli: [E/F] Enter/Exit · [W/S] Throttle · [L] Lights · [K] Siren\n• World: [M] Minimap · [H] Hide UI · [T] Speed · [N] Next Phase"
+	info.text = "ROLES & START\nSolo: choose a character, use HQ dispatch, and respond in the field. Multiplayer supports four players: one Receptionist and up to three Rescuers. The host starts the shift.\n\nDISPATCH\nAt the HQ receptionist desk, press [F] to open dispatch. Review a call, accept it with [F], then notify a Rescuer or the whole team. Follow the route and mission markers.\n\nMISSIONS\nThe first calls introduce an avalanche rescue and a bridge rescue; later shifts add random emergencies. Read the brief and follow its prompts. Bring survivors to safety and return to HQ when asked.\n\nGEAR & MOVEMENT\n[WASD] Move · Mouse Look · [Shift] Sprint · [Ctrl] Crouch · [Space] Jump · [V] Change camera\n[1/2] Select gear · [LMB] Use · [RMB] Aim/Block · [G] Drop · Hold/Release [Q] Throw · [R] Reload\nPress [E] near a gear rack to take tools. On-screen prompts show when interactions are available.\n\nVEHICLES & HELICOPTER\nUse the prompt to enter a vehicle. Helicopter: [W/S] Pitch · [A/D] Roll · [Q/E] Yaw · [Space/Shift] Lift · [Tab] Change seat · [F] Exit · [T] Doors · [L] Lights. Pilot winch: [R] Deploy · [X/Z] Extend/Retract. Crew rope: [R] Deploy · [W/S] Lower/Raise.\n\nHUD & PAUSE\n[M] Map · [H] Hide/Show HUD · [Esc/P] Pause · [Shift+F8] Performance overlay. [F9] and [F8] start the avalanche and bridge calls for quick checks."
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	info.custom_minimum_size = Vector2(0, 330)
 	info.add_theme_color_override("font_color", RescueUITheme.TEXT_PRIMARY)
-	info.add_theme_font_size_override("font_size", 12)
+	info.add_theme_font_size_override("font_size", 10)
 	vb.add_child(info)
 	_add_spacer(vb, true, 8)
 	_add_glyph_button(vb, "BACK", func(): _show_screen(Screen.MAIN_MENU), false, "back", 0.72)
@@ -997,9 +1027,37 @@ func _build_options() -> Control:
 	var vol_slider := HSlider.new()
 	vol_slider.value = 80
 	vol_slider.value_changed.connect(func(v: float):
-		AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.001, v / 100.0)))
+		var audio_mgr := get_node_or_null("/root/AudioManager")
+		if audio_mgr: audio_mgr.set_master_volume(v / 100.0)
+		else: AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.001, v / 100.0)))
 	)
 	audio.add_child(vol_slider)
+	var audio_mgr := get_node_or_null("/root/AudioManager")
+	if audio_mgr:
+		vol_slider.value = clampf(db_to_linear(AudioServer.get_bus_volume_db(0)) * 100.0, 0.0, 100.0)
+		var music_lbl := Label.new()
+		music_lbl.text = "Music Volume"
+		audio.add_child(music_lbl)
+		var music_slider := HSlider.new()
+		music_slider.min_value = 0.0
+		music_slider.max_value = 100.0
+		music_slider.value = float(audio_mgr.music_volume) * 100.0
+		music_slider.value_changed.connect(func(v: float) -> void: audio_mgr.set_music_volume(v / 100.0))
+		audio.add_child(music_slider)
+		var sfx_lbl := Label.new()
+		sfx_lbl.text = "Effects Volume"
+		audio.add_child(sfx_lbl)
+		var sfx_slider := HSlider.new()
+		sfx_slider.min_value = 0.0
+		sfx_slider.max_value = 100.0
+		sfx_slider.value = float(audio_mgr.sfx_volume) * 100.0
+		sfx_slider.value_changed.connect(func(v: float) -> void: audio_mgr.set_sfx_volume(v / 100.0))
+		audio.add_child(sfx_slider)
+		var mute := CheckBox.new()
+		mute.text = "Mute All Audio"
+		mute.button_pressed = bool(audio_mgr.muted)
+		mute.toggled.connect(func(on: bool) -> void: audio_mgr.set_muted(on))
+		audio.add_child(mute)
 	tabs.add_child(audio)
 
 	var graphics := VBoxContainer.new()
@@ -1011,6 +1069,49 @@ func _build_options() -> Control:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED)
 	)
 	graphics.add_child(fs_check)
+
+	var gfx_lbl := Label.new()
+	gfx_lbl.text = "Render Distance & Graphics"
+	gfx_lbl.add_theme_font_size_override("font_size", 12)
+	gfx_lbl.add_theme_color_override("font_color", RescueUITheme.TEXT_MUTED)
+	graphics.add_child(gfx_lbl)
+
+	var gfx_row := HBoxContainer.new()
+	gfx_row.add_theme_constant_override("separation", 6)
+	var gfx_btns: Dictionary = {}
+	var gfx_desc := Label.new()
+	gfx_desc.add_theme_font_size_override("font_size", 11)
+	gfx_desc.add_theme_color_override("font_color", RescueUITheme.ACCENT_TITLE)
+	var refresh_gfx := func() -> void:
+		var gs := get_node_or_null("/root/GameState")
+		var is_web := OS.has_feature("web")
+		var cur := "low" if is_web else (String(gs.get("graphics_preset")) if gs else "medium")
+		var descs := {
+			"low": "LOW · 320m view · 65% scale · WebGL locked for 60 FPS" if is_web else "LOW · 320m view · 65% scale · Fast culling",
+			"medium": "MEDIUM · 560m view · 90% scale · Balanced alpine",
+			"high": "HIGH · 1200m view · 100% scale · Max render distance",
+		}
+		for k in gfx_btns.keys():
+			var b := gfx_btns[k] as Button
+			b.disabled = is_web and String(k) != "low"
+			RescueUITheme.style_pill_button(b, String(k) == cur, RescueUITheme.ACCENT_PRIMARY)
+		gfx_desc.text = String(descs.get(cur, descs["medium"]))
+	for g_entry in [["LOW", "low"], ["MEDIUM", "medium"], ["HIGH", "high"]]:
+		var gb := Button.new()
+		gb.text = g_entry[0]
+		gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var gkey: String = g_entry[1]
+		gb.pressed.connect(func():
+			var gs := get_node_or_null("/root/GameState")
+			if gs and gs.has_method("save_graphics_preset"):
+				gs.call("save_graphics_preset", gkey)
+			refresh_gfx.call()
+		)
+		gfx_row.add_child(gb)
+		gfx_btns[gkey] = gb
+	graphics.add_child(gfx_row)
+	graphics.add_child(gfx_desc)
+	refresh_gfx.call()
 
 	var speed_lbl := Label.new()
 	speed_lbl.text = "Day/Night Speed (20m full cycle at 1×)"
@@ -1032,7 +1133,9 @@ func _build_options() -> Control:
 	var controls := VBoxContainer.new()
 	controls.name = "KEYS"
 	var ctrl_label := Label.new()
-	ctrl_label.text = "WASD — Move / Drive\nMouse — Look\n1-9 — Hotbar Tools\nE / F — Enter / Exit / Desk\nC / V — Camera View\nM — Minimap\nT — Cycle Time Speed\nN — Next Day/Night Phase\nH — Hide / Show UI\nEsc — Cursor / Pause"
+	ctrl_label.text = "WASD — Move / Drive / Pitch Heli\nShift / Ctrl — Sprint / Crouch\n1-2 — Inventory Slots (2 max)\nLMB / RMB — Use Tool / Aim & Scope\nG / Q / R — Drop / Throw / Reload (on foot)\nE — Pick Up / Enter Vehicle\nF — Dispatch / Accept Call / Exit Vehicle\nHeli: A/D Roll · Q/E Yaw · Space/Shift Lift\nR Winch · X/Z Pilot Rope · W/S Crew Rope\nT Doors · L Lights · Tab / 1-3 Seat\nV — Camera · M — Map · Shift+F8 — FPS Overlay · Esc/P — Pause\nF9 — Avalanche · F8 — Bridge · J — Warp to Mission"
+	ctrl_label.add_theme_font_size_override("font_size", 11)
+	ctrl_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	controls.add_child(ctrl_label)
 	tabs.add_child(controls)
 

@@ -320,13 +320,11 @@ func _update_held_item() -> void:
 	if mesh_node == null:
 		return
 
-	ItemCatalog.normalize_item_scale(mesh_node, _equipped_item)
+	var normalized_bounds: AABB = ItemCatalog.normalize_item_scale(mesh_node, _equipped_item)
 	var grip: Dictionary = ItemCatalog.get_grip_tp(_equipped_item)
-	mesh_node.position = grip.get("grip_pos", Vector3.ZERO) as Vector3
-	mesh_node.rotation_degrees = grip.get("grip_rot", Vector3.ZERO) as Vector3
-	mesh_node.scale = mesh_node.scale * float(grip.get("grip_scale", 1.0))
 	mesh_node.visible = (_in_vehicle == "" or _rappelling)
 	target_attach.add_child(mesh_node)
+	ItemCatalog.apply_grip_transform(mesh_node, _equipped_item, grip, normalized_bounds)
 	_held_mesh = mesh_node
 
 

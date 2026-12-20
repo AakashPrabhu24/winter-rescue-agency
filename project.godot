@@ -16,12 +16,14 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 
 config/name="Rescue Agency"
 run/main_scene="res://scenes/main.tscn"
+run/max_fps=60
 config/features=PackedStringArray("4.8", "GL Compatibility")
 
 [autoload]
 
 GameState="*res://scripts/game_state.gd"
 CursorGuard="*res://scripts/cursor_guard.gd"
+AudioManager="*res://scripts/audio_manager.gd"
 NetworkManager="*res://scripts/network_manager.gd"
 
 [display]
@@ -596,6 +598,11 @@ heli_engine_toggle={
 "script": null
 )]
 }
+
+[physics]
+
+common/physics_ticks_per_second.web=30
+common/physics_interpolation=true
 
 [rendering]
 

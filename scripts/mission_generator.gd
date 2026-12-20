@@ -361,6 +361,59 @@ static func generate_avalanche_mission(state: Dictionary) -> Dictionary:
 	return m
 
 
+static func generate_bridge_rescue_mission(state: Dictionary) -> Dictionary:
+	var completed := maxi(0, int(state.get("completed_missions", 0)))
+	var wave := int(floor(float(completed) / float(BASE_MISSIONS.size()))) + 1
+	var step_in_wave := (completed % BASE_MISSIONS.size()) + 1
+	var difficulty_level := completed + 1
+	# Exact measured BridgeDetail_Bridge_NorthHQ deck/railing & Water_LowerRiver surface coords
+	var bridge_pos := Vector3(-226.0, 22.65, 211.2)
+	var truck_stop := Vector3(-205.0, 22.35, 202.0)
+	var river_pos := Vector3(-226.0, 1.75, 218.5)
+	var reward_mult := 1.0 + float(difficulty_level - 1) * 0.15
+	var reward_amount := int(round((22500.0 * reward_mult) / 500.0)) * 500
+	var time_limit_sec := maxi(150, 270 - (difficulty_level - 1) * 6)
+	var caller := "Sonia"
+	var transcript := "EMERGENCY CALL: A distressed civilian is standing on the outer railing of the North HQ Bridge above the river! All 3 field rescuers must deploy in the rescue vehicle immediately — be ready to launch the Rescue Helicopter winch rope if they jump into the river!"
+	return {
+		"mission_key": "W%d-S%d-BRIDGE" % [wave, step_in_wave],
+		"event_type": "BRIDGE_RESCUE",
+		"wave": wave,
+		"step_in_wave": step_in_wave,
+		"difficulty_level": difficulty_level,
+		"title": "Bridge Jumper — River Extraction",
+		"primary_id": "M_BRIDGE",
+		"secondary_id": "",
+		"clue_area": "North HQ Bridge",
+		"scenario": "A distressed civilian is on the North HQ Bridge railing. Drive the full rescue team there in the car, then extract them from the river using the helicopter winch rope and deliver them to Agency HQ.",
+		"call_transcript": transcript,
+		"recommended_tools": ["rescue_car", "rescue_helicopter", "winch_rope"],
+		"requires_team_in_car": true,
+		"snow_hits_required": 1,
+		"ice_hits_required": 1,
+		"victim_coords": Vector2(bridge_pos.x, bridge_pos.z),
+		"world_pos": bridge_pos,
+		"victim_pos": bridge_pos,
+		"river_pos": river_pos,
+		"truck_stop_pos": truck_stop,
+		"drone_pos": bridge_pos + Vector3(0.0, 32.0, 0.0),
+		"has_avalanche_anchor": false,
+		"avalanche_pos": Vector3.ZERO,
+		"remaining_victims": [],
+		"modifiers": [],
+		"fog_multiplier": 1.08,
+		"wind_strength": 1.15,
+		"avalanche_chance": 0.0,
+		"avalanche_trigger_progress": -1.0,
+		"time_limit_sec": time_limit_sec,
+		"reward_amount": reward_amount,
+		"fallback_caller": caller,
+		"fallback_message": transcript,
+		"next_deck": state.get("mission_deck", []),
+		"last_mission_id": String(state.get("last_mission_id", "")),
+	}
+
+
 static func format_inr(amount: int) -> String:
 	var s := str(amount)
 	if s.length() <= 3:

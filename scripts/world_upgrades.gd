@@ -2,14 +2,13 @@ class_name WorldUpgrades
 extends Node3D
 
 ## Builds 4 major world upgrades cleanly on top of winter_rescue_world_large.glb:
-##   1. Elevated detailed steel-truss rooftop helipad + walkable staircase (moves RescueHeli up)
-##   2. Smooth rounded town intersections & outer corner fillets (eliminates square road overlaps)
-##   3. Glowing translucent World Border Sphere + containment + Armed Border Tollgate Checkpoint
-##   4. Vast distant alpine mountain horizon ring (seamless illusion of world beyond border)
+##   1. Smooth rounded town intersections & outer corner fillets
+##   2. Soft depth-tested world boundary rim + containment + border checkpoint
+##   3. Low-profile distant alpine horizon blended into the winter sky
 
-const BORDER_CENTER := Vector3(180.0, 10.0, 220.0)
-const BORDER_RADIUS := 960.0
-const CONTAIN_RADIUS := 942.0
+const BORDER_CENTER := Vector3(120.0, 10.0, -180.0)
+const BORDER_RADIUS := 1480.0
+const CONTAIN_RADIUS := 1450.0
 
 const H_STREETS := [292.0, 421.2, 550.0, 664.2]
 const V_STREETS := [70.0, 210.0, 350.0, 490.0]
@@ -31,15 +30,24 @@ func build(world_root: Node, player: Node3D, car: Node3D, heli: Node3D, sky_sphe
 	_car = car
 	_heli = heli
 
-	# Expand SkySphere so the extended 3.6km mountain horizon never clips behind the skybox
+	# Keep the sky panorama centered and large enough to cover the softened horizon.
 	if sky_sphere:
 		sky_sphere.scale = Vector3(3.2, 3.2, 3.2)
 
-	_build_elevated_helipad(world_root)
+	# Rooftop helipad is now built directly on top of Rescue Agency HQ v3 (Anchor_RoofHelipad) —
+	# hide old flat ground helipad disc/markings and skip standalone outdoor steel tower!
+	if world_root:
+		for nm in [
+			"HQ_Helipad_0", "Helipad_H_C_0", "Helipad_H_L_0", "Helipad_H_R_0", "Light_Helipad_1", "VFX_HeliRotorWash_1",
+			"HQ_Helipad_1", "Helipad_H_C_1", "Helipad_H_L_1", "Helipad_H_R_1", "Light_Helipad_2", "VFX_HeliRotorWash_2",
+		]:
+			var old_n := world_root.find_child(nm, true, false) as Node3D
+			if old_n:
+				old_n.visible = false
 	_upgrade_town_intersections()
 	_build_world_border_and_tollgate()
 	_build_outer_world_horizon()
-	print("[WorldUpgrades] Built elevated helipad+stairs, 16 rounded intersections, border dome, armed tollgate & 3.6km outer mountain horizon.")
+	print("[WorldUpgrades] Built rounded town intersections, depth-tested boundary, checkpoint and soft alpine horizon.")
 
 
 func _physics_process(_delta: float) -> void:
@@ -83,7 +91,10 @@ func _build_elevated_helipad(world_root: Node) -> void:
 
 	# Hide old flat ground helipad disc & painted H on ground pad 0
 	if world_root:
-		for nm in ["HQ_Helipad_0", "Helipad_H_C_0", "Helipad_H_L_0", "Helipad_H_R_0", "Light_Helipad_1"]:
+		for nm in [
+			"HQ_Helipad_0", "Helipad_H_C_0", "Helipad_H_L_0", "Helipad_H_R_0", "Light_Helipad_1", "VFX_HeliRotorWash_1",
+			"HQ_Helipad_1", "Helipad_H_C_1", "Helipad_H_L_1", "Helipad_H_R_1", "Light_Helipad_2", "VFX_HeliRotorWash_2",
+		]:
 			var old_n := world_root.find_child(nm, true, false) as Node3D
 			if old_n:
 				old_n.visible = false
@@ -276,88 +287,110 @@ func _build_elevated_helipad(world_root: Node) -> void:
 # ------------------------------------------------------------------
 func _upgrade_town_intersections() -> void:
 	var root := Node3D.new()
-	root.name = "RoundedRoadIntersections"
+	root.name = "RoadIntersections"
 	add_child(root)
 
 	var asphalt_mat := StandardMaterial3D.new()
-	asphalt_mat.albedo_color = Color(0.15, 0.155, 0.17)
+	asphalt_mat.albedo_texture = preload("res://assets/textures/intersection_asphalt.jpg")
 	asphalt_mat.roughness = 0.88
+	asphalt_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	asphalt_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 
 	var line_mat := StandardMaterial3D.new()
 	line_mat.albedo_color = Color(0.90, 0.90, 0.86)
 	line_mat.roughness = 0.72
 
-	var curb_mat := StandardMaterial3D.new()
-	curb_mat.albedo_color = Color(0.60, 0.62, 0.64)
-	curb_mat.roughness = 0.85
-
-	var pad_xforms: Array[Transform3D] = []
 	var stripe_xforms: Array[Transform3D] = []
-	var corner_xforms: Array[Transform3D] = []
+	var cross_mesh := _make_intersection_mesh(true, asphalt_mat)
+	var tee_mesh := _make_intersection_mesh(false, asphalt_mat)
 
 	for vx in V_STREETS:
 		for hz in H_STREETS:
-			# Rounded octagonal asphalt intersection apron (covers overlapping crossbars cleanly!)
-			pad_xforms.append(Transform3D(Basis.IDENTITY, Vector3(vx, TOWN_Y, hz)))
+			# The west end of H1 and H3 terminates at V1.
+			var is_tee: bool = vx == V_STREETS[0] and (hz == H_STREETS[0] or hz == H_STREETS[2])
+			var intersection := MeshInstance3D.new()
+			intersection.name = "ThreeWay" if is_tee else "FourWay"
+			intersection.mesh = tee_mesh if is_tee else cross_mesh
+			intersection.position = Vector3(vx, TOWN_Y + 0.015, hz)
+			intersection.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(intersection)
 
 			# Crisp white zebra crosswalk stripes on all 4 sides
 			for s in [-1.0, 1.0]:
 				for st in [-2.7, -1.35, 0.0, 1.35, 2.7]:
 					stripe_xforms.append(Transform3D(Basis.IDENTITY.scaled(Vector3(0.55, 0.02, 2.0)), Vector3(vx + st, TOWN_Y + 0.055, hz + s * 6.4)))
-					stripe_xforms.append(Transform3D(Basis.IDENTITY.scaled(Vector3(2.0, 0.02, 0.55)), Vector3(vx + s * 6.4, TOWN_Y + 0.055, hz + st)))
-
-			# Smooth rounded corner curb quadrant fillets
-			for sx in [-1.0, 1.0]:
-				for sz in [-1.0, 1.0]:
-					corner_xforms.append(Transform3D(Basis.IDENTITY, Vector3(vx + sx * 6.8, TOWN_Y + 0.04, hz + sz * 6.8)))
-
-	var pad_mesh := CylinderMesh.new()
-	pad_mesh.top_radius = 8.4
-	pad_mesh.bottom_radius = 8.5
-	pad_mesh.height = 0.08
-	pad_mesh.radial_segments = 16
-	pad_mesh.material = asphalt_mat
-	_add_mm(root, "IntersectionPads", pad_mesh, pad_xforms)
+					if s > 0.0 or not is_tee:
+						stripe_xforms.append(Transform3D(Basis.IDENTITY.scaled(Vector3(2.0, 0.02, 0.55)), Vector3(vx + s * 6.4, TOWN_Y + 0.055, hz + st)))
 
 	var st_mesh := BoxMesh.new()
 	st_mesh.size = Vector3(1.0, 1.0, 1.0)
 	st_mesh.material = line_mat
 	_add_mm(root, "Crosswalks", st_mesh, stripe_xforms)
 
-	var cn_mesh := CylinderMesh.new()
-	cn_mesh.top_radius = 2.6
-	cn_mesh.bottom_radius = 2.8
-	cn_mesh.height = 0.14
-	cn_mesh.radial_segments = 12
-	cn_mesh.material = curb_mat
-	_add_mm(root, "CornerFillets", cn_mesh, corner_xforms)
+
+func _make_intersection_mesh(has_west: bool, material: Material) -> ArrayMesh:
+	# Follow the 10 m street width and round the inside corners of each branch.
+	var w := 5.05
+	var r := 3.2
+	var e := 9.0
+	var points := PackedVector2Array([Vector2(-w, -e), Vector2(w, -e), Vector2(w, -w-r)])
+	_append_arc(points, Vector2(w+r, -w-r), r, PI, PI/2.0)
+	points.append(Vector2(e, -w))
+	points.append(Vector2(e, w))
+	points.append(Vector2(w+r, w))
+	_append_arc(points, Vector2(w+r, w+r), r, -PI/2.0, -PI)
+	points.append(Vector2(w, e))
+	points.append(Vector2(-w, e))
+	if has_west:
+		points.append(Vector2(-w, w+r))
+		_append_arc(points, Vector2(-w-r, w+r), r, 0.0, -PI/2.0)
+		points.append(Vector2(-e, w))
+		points.append(Vector2(-e, -w))
+		points.append(Vector2(-w-r, -w))
+		_append_arc(points, Vector2(-w-r, -w-r), r, PI/2.0, 0.0)
+	else:
+		points.append(Vector2(-w, w))
+		points.append(Vector2(-w, -w))
+	var indices := Geometry2D.triangulate_polygon(points)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_material(material)
+	for idx in indices:
+		var p := points[idx]
+		st.set_normal(Vector3.UP)
+		st.set_uv(p / 3.0)
+		st.add_vertex(Vector3(p.x, 0.0, p.y))
+	return st.commit()
+
+
+func _append_arc(points: PackedVector2Array, center: Vector2, radius: float, start: float, end: float) -> void:
+	for i in range(1, 9):
+		var a := lerpf(start, end, float(i) / 8.0)
+		points.append(center + Vector2(cos(a), sin(a)) * radius)
 
 
 # ------------------------------------------------------------------
 # 3. WORLD BORDER SPHERE + ARMED BORDER TOLLGATE CHECKPOINT
 # ------------------------------------------------------------------
 func _build_world_border_and_tollgate() -> void:
-	# Glowing translucent energy dome around playable valley
+	# Subtle horizon rim. Depth-tested so its glow cannot wash over the terrain,
+	# houses, or mountain silhouettes like the old through-wall grid did.
 	var dome := MeshInstance3D.new()
 	dome.name = "WorldBorderSphere"
 	var sm := SphereMesh.new()
 	sm.radius = BORDER_RADIUS
 	sm.height = BORDER_RADIUS * 2.0
-	sm.radial_segments = 64
-	sm.rings = 32
+	sm.radial_segments = 48
+	sm.rings = 24
 	var sh := Shader.new()
 	sh.code = """
 shader_type spatial;
-render_mode unshaded, cull_disabled, blend_add, depth_draw_never;
-uniform vec4 rim_color : source_color = vec4(0.18, 0.72, 1.0, 1.0);
+render_mode unshaded, cull_disabled, blend_mix, depth_prepass_alpha;
+uniform vec4 rim_color : source_color = vec4(0.30, 0.62, 0.82, 1.0);
 void fragment() {
-	float fres = pow(1.0 - abs(dot(NORMAL, VIEW)), 2.6);
-	vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	float grid_y = smoothstep(0.92, 0.99, abs(sin(wp.y * 0.08 + TIME * 0.6)));
-	float grid_x = smoothstep(0.95, 0.995, abs(sin(atan(wp.z - 220.0, wp.x - 180.0) * 36.0)));
-	float alpha = (fres * 0.42 + (grid_y + grid_x) * 0.12 * fres);
+	float fres = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 3.2);
 	ALBEDO = rim_color.rgb;
-	ALPHA = clamp(alpha, 0.0, 0.55);
+	ALPHA = clamp(fres * 0.18, 0.0, 0.16);
 }
 """
 	var smat := ShaderMaterial.new()
@@ -382,7 +415,6 @@ void fragment() {
 		[Vector3(70.0, 9.8, 698.0), 0.0],
 		[Vector3(350.0, 9.8, 698.0), 0.0],
 		[Vector3(490.0, 9.8, 698.0), 0.0],
-		[Vector3(620.0, 12.8, 421.2), 90.0],
 		[Vector3(44.0, 9.8, 421.2), 90.0],
 	]:
 		var bpos: Vector3 = blk[0]
@@ -498,7 +530,7 @@ func _build_tollgate(pos: Vector3, yaw_deg: float) -> void:
 
 
 # ------------------------------------------------------------------
-# 4. EXTENDED DISTANT OUTER MOUNTAIN HORIZON (3.6 KM ILLUSION)
+# 3. LOW-PROFILE DISTANT ALPINE HORIZON
 # ------------------------------------------------------------------
 func _build_outer_world_horizon() -> void:
 	var st := SurfaceTool.new()
@@ -508,10 +540,12 @@ func _build_outer_world_horizon() -> void:
 	mat.albedo_color = Color(0.76, 0.82, 0.90)
 	mat.roughness = 0.94
 
-	var segs := 64
-	var rings := 7
-	var r_inner := 1120.0
-	var r_outer := 3600.0
+	var segs := 96
+	var rings := 9
+	# Start beyond the playable mountain terrain and keep the backdrop low and
+	# hazy. The previous 3.6 km, 600 m ring stacked oversized peaks behind HQ.
+	var r_inner := 1380.0
+	var r_outer := 3150.0
 	var grid: Array = []
 	for ri in range(rings + 1):
 		var u := float(ri) / float(rings)
@@ -520,8 +554,8 @@ func _build_outer_world_horizon() -> void:
 		for si in range(segs):
 			var a := float(si) * TAU / float(segs)
 			# Seamless multi-frequency snow-capped ridge heights rising away from playable valley
-			var ridge := (sin(a * 5.0 + u * 2.2) * 0.5 + 0.5) * 180.0 + (cos(a * 11.0 - u * 4.0) * 0.5 + 0.5) * 120.0 + (sin(a * 19.0) * 0.5 + 0.5) * 65.0
-			var h := -8.0 + u * u * (240.0 + ridge)
+			var ridge := (sin(a * 3.0 + u * 1.6) * 0.5 + 0.5) * 105.0 + (cos(a * 7.0 - u * 2.4) * 0.5 + 0.5) * 62.0 + (sin(a * 11.0) * 0.5 + 0.5) * 28.0
+			var h := -18.0 + pow(u, 1.35) * (115.0 + ridge)
 			if ri == 0:
 				h = -18.0
 			row.append(Vector3(BORDER_CENTER.x + cos(a) * r, h, BORDER_CENTER.z + sin(a) * r))
@@ -534,8 +568,11 @@ func _build_outer_world_horizon() -> void:
 			var p10: Vector3 = grid[ri + 1][si]
 			var p11: Vector3 = grid[ri + 1][sn]
 			var p01: Vector3 = grid[ri][sn]
-			st.add_vertex(p00); st.add_vertex(p10); st.add_vertex(p11)
-			st.add_vertex(p00); st.add_vertex(p11); st.add_vertex(p01)
+			# The camera is inside this ring, so the visible mountain face must point
+			# toward the valley. The old outward winding let back-face culling punch
+			# purple sky-shaped gaps through the ridge when viewed from inside.
+			st.add_vertex(p00); st.add_vertex(p11); st.add_vertex(p10)
+			st.add_vertex(p00); st.add_vertex(p01); st.add_vertex(p11)
 
 	st.generate_normals()
 	var mi := MeshInstance3D.new()

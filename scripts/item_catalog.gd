@@ -10,47 +10,25 @@ enum Category { TOOL, SHIELD, MELEE, THROWABLE, FIREARM, AMMO }
 const DIR := "res://assets/tools_weapons/"
 
 const ITEMS: Array[Dictionary] = [
-	# --- 1. Rescue, Clearing & Utility Tools (10) ---
-	{"id": "axe", "name": "Fire Axe", "file": "Axe.glb", "cat": Category.TOOL, "mass": 2.4, "dmg": 34, "rate": 0.65, "action": "chop", "desc": "Chops fallen trees, branches & wooden barricades"},
-	{"id": "chainsaw_pole", "name": "Chainsaw Pole", "file": "Chainsaw pole.glb", "cat": Category.TOOL, "mass": 5.2, "dmg": 22, "rate": 0.16, "action": "saw", "desc": "Hold LMB to saw timber & barricades · R to rev"},
-	{"id": "spade", "name": "Snow Spade", "file": "Spade.glb", "cat": Category.TOOL, "mass": 2.1, "dmg": 20, "rate": 0.58, "action": "dig", "desc": "Clears snowdrifts blocking roads & doors"},
-	{"id": "pickaxe", "name": "Ice Pickaxe", "file": "Pickaxe.glb", "cat": Category.TOOL, "mass": 2.8, "dmg": 42, "rate": 0.72, "action": "break", "desc": "Shatters thick ice walls & frozen locks"},
-	{"id": "sledge_hammer", "name": "Sledge Hammer", "file": "Sledge Hammer.glb", "cat": Category.TOOL, "mass": 4.8, "dmg": 58, "rate": 0.92, "action": "smash", "desc": "Breaks concrete debris & heavy rubble"},
-	{"id": "crowbar", "name": "Crowbar", "file": "Crowbar.glb", "cat": Category.TOOL, "mass": 2.2, "dmg": 28, "rate": 0.50, "action": "pry", "desc": "Pries open jammed doors & supply caches"},
+	# --- 1. Curated Rescue, Clearing & Utility Tools (7) ---
+	{"id": "spade", "name": "Snow Spade", "file": "Spade.glb", "cat": Category.TOOL, "mass": 2.1, "dmg": 20, "rate": 0.58, "action": "dig", "desc": "Clears snowdrifts & avalanche mounds"},
+	{"id": "pickaxe", "name": "Ice Pickaxe", "file": "Pickaxe.glb", "cat": Category.TOOL, "mass": 2.8, "dmg": 42, "rate": 0.72, "action": "break", "desc": "Shatters thick ice walls & debris"},
+	{"id": "sledge_hammer", "name": "Sledge Hammer", "file": "Sledge Hammer.glb", "cat": Category.TOOL, "mass": 4.8, "dmg": 58, "rate": 0.92, "action": "smash", "desc": "Breaks heavy rubble & frozen ice"},
+	{"id": "axe", "name": "Fire Axe", "file": "Axe.glb", "cat": Category.TOOL, "mass": 2.4, "dmg": 34, "rate": 0.65, "action": "chop", "desc": "Chops fallen trees & wooden barricades"},
+	{"id": "crowbar", "name": "Crowbar", "file": "Crowbar.glb", "cat": Category.TOOL, "mass": 2.2, "dmg": 28, "rate": 0.50, "action": "pry", "desc": "Pries open jammed doors & debris"},
+	{"id": "chainsaw_pole", "name": "Chainsaw Pole", "file": "Chainsaw pole.glb", "cat": Category.TOOL, "mass": 5.2, "dmg": 22, "rate": 0.16, "action": "saw", "desc": "Hold LMB to saw timber · R to rev"},
 	{"id": "wrench", "name": "Repair Wrench", "file": "Wrench.glb", "cat": Category.TOOL, "mass": 1.6, "dmg": 24, "rate": 0.45, "action": "repair", "desc": "Repairs the Kia pickup & substation gear"},
-	{"id": "pitchfork", "name": "Pitchfork", "file": "Pitchfork.glb", "cat": Category.TOOL, "mass": 2.3, "dmg": 26, "rate": 0.55, "action": "thrust", "desc": "Clears brush, hay & light snow cover"},
-	{"id": "poker", "name": "Fire Poker", "file": "Poker.glb", "cat": Category.TOOL, "mass": 1.4, "dmg": 22, "rate": 0.44, "action": "thrust", "desc": "Tends cabin fireplaces & light clearing"},
-	{"id": "sickle", "name": "Sickle", "file": "Sickle.glb", "cat": Category.TOOL, "mass": 0.9, "dmg": 24, "rate": 0.36, "action": "slash", "desc": "Cuts snowy shrubs, ropes & brush"},
 
-	# --- 2. Defensive Shields (3) ---
+	# --- 2. Defensive Shield (1) ---
 	{"id": "police_shield", "name": "Police Shield", "file": "Police Shield.glb", "cat": Category.SHIELD, "mass": 4.5, "dmg": 18, "rate": 0.58, "durability": 100, "action": "bash", "desc": "Hold RMB to block hazards & blizzard gusts"},
-	{"id": "stop_sign_shield", "name": "Stop Sign Shield", "file": "Stop Sign Shield.glb", "cat": Category.SHIELD, "mass": 3.6, "dmg": 20, "rate": 0.62, "durability": 70, "action": "bash", "desc": "Medium improvised riot shield"},
-	{"id": "garbage_lid_shield", "name": "Garbage Lid Shield", "file": "Garbage Lid Shield.glb", "cat": Category.SHIELD, "mass": 2.0, "dmg": 14, "rate": 0.48, "durability": 45, "action": "bash", "desc": "Light improvised shield"},
 
-	# --- 3. Melee & Close-Range (6) ---
-	{"id": "baseball_bat", "name": "Baseball Bat", "file": "Baseball Bat.glb", "cat": Category.MELEE, "mass": 1.5, "dmg": 30, "rate": 0.52, "action": "blunt", "desc": "Blunt knockback swing"},
-	{"id": "pipe", "name": "Steel Pipe", "file": "Pipe.glb", "cat": Category.MELEE, "mass": 2.2, "dmg": 32, "rate": 0.54, "action": "blunt", "desc": "Heavy metal bash"},
-	{"id": "police_baton", "name": "Police Baton", "file": "Police Baton.glb", "cat": Category.MELEE, "mass": 1.0, "dmg": 24, "rate": 0.38, "action": "blunt", "desc": "Fast tactical baton strike"},
-	{"id": "dagger", "name": "Dagger", "file": "Dagger.glb", "cat": Category.MELEE, "mass": 0.6, "dmg": 22, "rate": 0.30, "action": "slash", "desc": "Quick close-range blade"},
-	{"id": "hunters_knife", "name": "Hunter's Knife", "file": "Hunters Knife.glb", "cat": Category.MELEE, "mass": 0.7, "dmg": 26, "rate": 0.32, "action": "slash", "desc": "Cuts ropes, tarps & ice straps"},
+	# --- 3. Melee / Clearing (2) ---
 	{"id": "machete", "name": "Machete", "file": "Machete.glb", "cat": Category.MELEE, "mass": 1.3, "dmg": 36, "rate": 0.44, "action": "slash", "desc": "Heavy clearing blade"},
+	{"id": "pipe", "name": "Steel Pipe", "file": "Pipe.glb", "cat": Category.MELEE, "mass": 2.2, "dmg": 32, "rate": 0.54, "action": "blunt", "desc": "Heavy metal bash"},
 
-	# --- 4. Throwable / Heat (1) ---
-	{"id": "gasoline_bomb", "name": "Gasoline Bomb", "file": "Gasoline Bomb.glb", "cat": Category.THROWABLE, "mass": 0.8, "dmg": 65, "rate": 0.90, "action": "throw_fire", "desc": "Throw to create a timed heat/fire melt zone"},
-
-	# --- 5. Firearms (7) ---
-	{"id": "revolver", "name": "Revolver", "file": "Revolver.glb", "cat": Category.FIREARM, "mass": 1.4, "dmg": 46, "rate": 0.48, "mag": 6, "ammo": "pistol", "range": 140.0, "spread": 0.6, "recoil": 0.045, "action": "shoot", "desc": "Uses Pistol Ammo"},
-	{"id": "shotgun", "name": "Pump Shotgun", "file": "Shotgun.glb", "cat": Category.FIREARM, "mass": 3.4, "dmg": 18, "rate": 0.78, "mag": 6, "ammo": "shotgun", "pellets": 7, "range": 55.0, "spread": 5.2, "recoil": 0.075, "action": "shoot", "desc": "Uses Shotgun Ammo · 7 pellets"},
-	{"id": "shotgun_double", "name": "Double-Barrel Shotgun", "file": "Shotgun Double Barrel.glb", "cat": Category.FIREARM, "mass": 3.6, "dmg": 22, "rate": 0.55, "mag": 2, "ammo": "shotgun", "pellets": 8, "range": 48.0, "spread": 6.4, "recoil": 0.095, "action": "shoot", "desc": "Uses Shotgun Ammo · heavy kick"},
-	{"id": "shotgun_serrated", "name": "Serrated Shotgun", "file": "Shotgun Serrated.glb", "cat": Category.FIREARM, "mass": 3.5, "dmg": 20, "rate": 0.68, "mag": 5, "ammo": "shotgun", "pellets": 7, "range": 52.0, "spread": 5.6, "recoil": 0.082, "action": "shoot", "desc": "Uses Shotgun Ammo"},
-	{"id": "rifle", "name": "Tactical Rifle", "file": "Rifle.glb", "cat": Category.FIREARM, "mass": 3.8, "dmg": 30, "rate": 0.14, "mag": 30, "ammo": "pistol", "range": 200.0, "spread": 1.1, "recoil": 0.025, "auto": true, "action": "shoot", "desc": "Auto/semi carbine"},
-	{"id": "rifle_alt", "name": "Assault Carbine", "file": "Rifle-yyW7pc4MG0.glb", "cat": Category.FIREARM, "mass": 3.9, "dmg": 32, "rate": 0.16, "mag": 28, "ammo": "pistol", "range": 210.0, "spread": 0.9, "recoil": 0.028, "auto": true, "action": "shoot", "desc": "Long-barrel assault carbine"},
-	{"id": "sniper", "name": "Sniper Rifle", "file": "Sniper.glb", "cat": Category.FIREARM, "mass": 4.9, "dmg": 110, "rate": 1.15, "mag": 5, "ammo": "sniper", "range": 450.0, "spread": 0.08, "recoil": 0.09, "scoped": true, "action": "shoot", "desc": "Uses Sniper Ammo · RMB scope"},
-
-	# --- 6. Ammo Packs (3) ---
-	{"id": "pistol_ammo", "name": "Pistol Ammo Box", "file": "Pistol Ammo.glb", "cat": Category.AMMO, "mass": 0.9, "ammo": "pistol", "grant": 30, "action": "ammo", "desc": "Restocks +30 pistol/rifle rounds"},
-	{"id": "shotgun_ammo", "name": "Shotgun Shells", "file": "Ammo Shotgun.glb", "cat": Category.AMMO, "mass": 1.1, "ammo": "shotgun", "grant": 14, "action": "ammo", "desc": "Restocks +14 shotgun shells"},
-	{"id": "sniper_ammo", "name": "Sniper Ammo Box", "file": "Ammo Sniper.glb", "cat": Category.AMMO, "mass": 1.0, "ammo": "sniper", "grant": 10, "action": "ammo", "desc": "Restocks +10 sniper rounds"},
+	# --- 4. Firearm (1) + Rifle Ammo (1) ---
+	{"id": "rifle", "name": "Tactical Rifle", "file": "Rifle.glb", "cat": Category.FIREARM, "mass": 3.8, "dmg": 30, "rate": 0.14, "mag": 30, "ammo": "rifle", "range": 200.0, "spread": 1.1, "recoil": 0.025, "auto": true, "scoped": true, "action": "shoot", "desc": "Hip fire with LMB · scope aim with RMB · reload with R"},
+	{"id": "rifle_ammo", "name": "Rifle Ammo", "file": "Ammo Sniper.glb", "cat": Category.AMMO, "mass": 1.0, "ammo": "rifle", "grant": 30, "action": "ammo", "desc": "Restocks +30 rifle rounds"},
 ]
 
 # Default per-category grips (Euler degrees in grip_rot).
@@ -112,7 +90,7 @@ const CATEGORY_GRIP_TP: Dictionary = {
 	},
 	Category.FIREARM: {
 		"grip_pos": Vector3(0.02, 0.08, -0.06),
-		"grip_rot": Vector3(0.0, 180.0, -90.0),
+		"grip_rot": Vector3(0.0, 0.0, -90.0),
 		"grip_scale": 0.95,
 	},
 	Category.AMMO: {
@@ -124,16 +102,16 @@ const CATEGORY_GRIP_TP: Dictionary = {
 
 # Per-item grip overrides for exact handle, blade, and muzzle alignment (all 30 GLBs audited).
 const ITEM_GRIP_FP_OVERRIDES: Dictionary = {
-	# Tools: +Z head assets flip with Y=180 so blade/head points forward & up away from camera.
-	"axe": {"grip_pos": Vector3(0.03, -0.14, 0.08), "grip_rot": Vector3(68.0, 180.0, -90.0), "grip_scale": 0.86},
-	"pickaxe": {"grip_pos": Vector3(0.02, -0.14, 0.08), "grip_rot": Vector3(66.0, 180.0, -90.0), "grip_scale": 0.84},
-	"sledge_hammer": {"grip_pos": Vector3(0.03, -0.16, 0.12), "grip_rot": Vector3(66.0, 180.0, -90.0), "grip_scale": 0.82},
-	"crowbar": {"grip_pos": Vector3(0.02, -0.10, 0.06), "grip_rot": Vector3(62.0, 180.0, -90.0), "grip_scale": 0.88},
-	"wrench": {"grip_pos": Vector3(0.01, -0.06, 0.02), "grip_rot": Vector3(58.0, 180.0, -90.0), "grip_scale": 0.92},
-	"poker": {"grip_pos": Vector3(0.02, -0.10, 0.06), "grip_rot": Vector3(64.0, 180.0, -90.0), "grip_scale": 0.88},
-	# Tools: -Z head/tip assets point forward directly.
-	"spade": {"grip_pos": Vector3(0.02, -0.14, -0.04), "grip_rot": Vector3(64.0, 0.0, -90.0), "grip_scale": 0.80},
-	"pitchfork": {"grip_pos": Vector3(0.02, -0.14, -0.06), "grip_rot": Vector3(64.0, 0.0, -90.0), "grip_scale": 0.78},
+	# All Z-axis GLB tools verified from vertex widths: working HEAD/BLADE/CLAW is at -Z,
+	# HANDLE is at +Z. Keep Y=0 so the head points forward (-Z) and X tilts it upright (+Y).
+	"axe": {"grip_pos": Vector3(0.02, -0.08, 0.04), "grip_rot": Vector3(58.0, 0.0, -90.0), "grip_scale": 0.88},
+	"pickaxe": {"grip_pos": Vector3(0.02, -0.06, 0.04), "grip_rot": Vector3(56.0, 0.0, -90.0), "grip_scale": 0.84},
+	"sledge_hammer": {"grip_pos": Vector3(0.02, -0.08, 0.06), "grip_rot": Vector3(56.0, 0.0, -90.0), "grip_scale": 0.84},
+	"crowbar": {"grip_pos": Vector3(0.02, -0.06, 0.04), "grip_rot": Vector3(54.0, 0.0, -90.0), "grip_scale": 0.88},
+	"wrench": {"grip_pos": Vector3(0.01, -0.04, 0.02), "grip_rot": Vector3(52.0, 0.0, -90.0), "grip_scale": 0.92},
+	"poker": {"grip_pos": Vector3(0.02, -0.06, 0.04), "grip_rot": Vector3(56.0, 0.0, -90.0), "grip_scale": 0.88},
+	"spade": {"grip_pos": Vector3(0.02, -0.08, 0.02), "grip_rot": Vector3(52.0, 0.0, -90.0), "grip_scale": 0.84},
+	"pitchfork": {"grip_pos": Vector3(0.02, -0.08, 0.02), "grip_rot": Vector3(54.0, 0.0, -90.0), "grip_scale": 0.80},
 	# Tools: X-axis assets.
 	"chainsaw_pole": {"grip_pos": Vector3(0.02, -0.12, -0.16), "grip_rot": Vector3(-8.0, 90.0, 0.0), "grip_scale": 0.76},
 	"sickle": {"grip_pos": Vector3(0.04, -0.04, 0.02), "grip_rot": Vector3(18.0, -90.0, 0.0), "grip_scale": 0.72},
@@ -154,14 +132,15 @@ const ITEM_GRIP_FP_OVERRIDES: Dictionary = {
 	# Throwable: upright along Y.
 	"gasoline_bomb": {"grip_pos": Vector3(0.0, -0.04, 0.06), "grip_rot": Vector3(12.0, -18.0, 0.0), "grip_scale": 0.82},
 
-	# Firearms: upright in YZ plane with muzzle along -Z and grip/stock down (-Y).
+	# Firearms: verified Rifle.glb has MUZZLE at -Z and BUTTSTOCK/TRIGGER at +Z (+X down).
+	# Z=-90 stands rifle upright with barrel on top (+Y), Y=0 aims muzzle straight ahead (-Z).
 	"revolver": {"grip_pos": Vector3(0.0, -0.02, 0.06), "grip_rot": Vector3(0.0, 0.0, -90.0), "grip_scale": 0.96},
-	"shotgun": {"grip_pos": Vector3(0.0, -0.03, -0.04), "grip_rot": Vector3(0.0, 180.0, -90.0), "grip_scale": 0.90},
-	"shotgun_double": {"grip_pos": Vector3(0.0, -0.03, -0.04), "grip_rot": Vector3(0.0, 0.0, -90.0), "grip_scale": 0.90},
-	"shotgun_serrated": {"grip_pos": Vector3(0.0, -0.03, -0.02), "grip_rot": Vector3(0.0, 0.0, -90.0), "grip_scale": 0.94},
-	"rifle": {"grip_pos": Vector3(0.0, -0.03, -0.04), "grip_rot": Vector3(0.0, 0.0, -90.0), "grip_scale": 0.88},
-	"rifle_alt": {"grip_pos": Vector3(0.0, -0.03, -0.04), "grip_rot": Vector3(0.0, 180.0, -90.0), "grip_scale": 0.88},
-	"sniper": {"grip_pos": Vector3(0.0, -0.04, -0.08), "grip_rot": Vector3(0.0, 0.0, -90.0), "grip_scale": 0.84},
+	"shotgun": {"grip_pos": Vector3(0.0, -0.02, 0.06), "grip_rot": Vector3(0.0, 0.0, -90.0), "grip_scale": 0.90},
+	"shotgun_double": {"grip_pos": Vector3(0.0, -0.02, 0.06), "grip_rot": Vector3(0.0, 0.0, -90.0), "grip_scale": 0.90},
+	"shotgun_serrated": {"grip_pos": Vector3(0.0, -0.02, 0.06), "grip_rot": Vector3(0.0, 0.0, -90.0), "grip_scale": 0.94},
+	"rifle": {"grip_pos": Vector3(0.0, -0.02, 0.06), "grip_rot": Vector3(0.0, 0.0, -90.0), "grip_scale": 0.92},
+	"rifle_alt": {"grip_pos": Vector3(0.0, -0.02, 0.06), "grip_rot": Vector3(0.0, 0.0, -90.0), "grip_scale": 0.92},
+	"sniper": {"grip_pos": Vector3(0.0, -0.02, 0.06), "grip_rot": Vector3(0.0, 0.0, -90.0), "grip_scale": 0.88},
 
 	# Ammo packs
 	"pistol_ammo": {"grip_pos": Vector3(0.0, -0.02, 0.02), "grip_rot": Vector3(0.0, 20.0, 0.0), "grip_scale": 0.88},
@@ -170,12 +149,12 @@ const ITEM_GRIP_FP_OVERRIDES: Dictionary = {
 }
 
 const ITEM_GRIP_TP_OVERRIDES: Dictionary = {
-	"axe": {"grip_pos": Vector3(0.0, 0.08, 0.04), "grip_rot": Vector3(90.0, 180.0, 0.0), "grip_scale": 0.94},
-	"pickaxe": {"grip_pos": Vector3(0.0, 0.08, 0.04), "grip_rot": Vector3(90.0, 180.0, 0.0), "grip_scale": 0.92},
-	"sledge_hammer": {"grip_pos": Vector3(0.0, 0.08, 0.04), "grip_rot": Vector3(90.0, 180.0, 0.0), "grip_scale": 0.92},
-	"crowbar": {"grip_pos": Vector3(0.0, 0.06, 0.02), "grip_rot": Vector3(90.0, 180.0, 0.0), "grip_scale": 0.92},
-	"wrench": {"grip_pos": Vector3(0.0, 0.06, 0.02), "grip_rot": Vector3(90.0, 180.0, 0.0), "grip_scale": 0.92},
-	"poker": {"grip_pos": Vector3(0.0, 0.06, 0.02), "grip_rot": Vector3(90.0, 180.0, 0.0), "grip_scale": 0.92},
+	"axe": {"grip_pos": Vector3(0.0, 0.08, 0.04), "grip_rot": Vector3(90.0, 0.0, 0.0), "grip_scale": 0.94},
+	"pickaxe": {"grip_pos": Vector3(0.0, 0.08, 0.04), "grip_rot": Vector3(90.0, 0.0, 0.0), "grip_scale": 0.92},
+	"sledge_hammer": {"grip_pos": Vector3(0.0, 0.08, 0.04), "grip_rot": Vector3(90.0, 0.0, 0.0), "grip_scale": 0.92},
+	"crowbar": {"grip_pos": Vector3(0.0, 0.06, 0.02), "grip_rot": Vector3(90.0, 0.0, 0.0), "grip_scale": 0.92},
+	"wrench": {"grip_pos": Vector3(0.0, 0.06, 0.02), "grip_rot": Vector3(90.0, 0.0, 0.0), "grip_scale": 0.92},
+	"poker": {"grip_pos": Vector3(0.0, 0.06, 0.02), "grip_rot": Vector3(90.0, 0.0, 0.0), "grip_scale": 0.92},
 	"spade": {"grip_pos": Vector3(0.0, 0.08, 0.02), "grip_rot": Vector3(90.0, 0.0, 0.0), "grip_scale": 0.90},
 	"pitchfork": {"grip_pos": Vector3(0.0, 0.08, 0.02), "grip_rot": Vector3(90.0, 0.0, 0.0), "grip_scale": 0.88},
 	"chainsaw_pole": {"grip_pos": Vector3(0.02, 0.08, 0.0), "grip_rot": Vector3(0.0, 90.0, 0.0), "grip_scale": 0.86},
@@ -195,16 +174,58 @@ const ITEM_GRIP_TP_OVERRIDES: Dictionary = {
 	"gasoline_bomb": {"grip_pos": Vector3(0.0, 0.06, 0.02), "grip_rot": Vector3(0.0, 0.0, 0.0), "grip_scale": 0.85},
 
 	"revolver": {"grip_pos": Vector3(0.02, 0.08, -0.02), "grip_rot": Vector3(0.0, 0.0, -90.0), "grip_scale": 0.98},
-	"shotgun": {"grip_pos": Vector3(0.02, 0.08, -0.06), "grip_rot": Vector3(0.0, 180.0, -90.0), "grip_scale": 0.94},
+	"shotgun": {"grip_pos": Vector3(0.02, 0.08, -0.06), "grip_rot": Vector3(0.0, 0.0, -90.0), "grip_scale": 0.94},
 	"shotgun_double": {"grip_pos": Vector3(0.02, 0.08, -0.06), "grip_rot": Vector3(0.0, 0.0, -90.0), "grip_scale": 0.94},
 	"shotgun_serrated": {"grip_pos": Vector3(0.02, 0.08, -0.04), "grip_rot": Vector3(0.0, 0.0, -90.0), "grip_scale": 0.96},
 	"rifle": {"grip_pos": Vector3(0.02, 0.08, -0.06), "grip_rot": Vector3(0.0, 0.0, -90.0), "grip_scale": 0.94},
-	"rifle_alt": {"grip_pos": Vector3(0.02, 0.08, -0.06), "grip_rot": Vector3(0.0, 180.0, -90.0), "grip_scale": 0.94},
+	"rifle_alt": {"grip_pos": Vector3(0.02, 0.08, -0.06), "grip_rot": Vector3(0.0, 0.0, -90.0), "grip_scale": 0.94},
 	"sniper": {"grip_pos": Vector3(0.02, 0.08, -0.08), "grip_rot": Vector3(0.0, 0.0, -90.0), "grip_scale": 0.92},
 
 	"pistol_ammo": {"grip_pos": Vector3(0.0, 0.04, 0.0), "grip_rot": Vector3(0.0, 0.0, 0.0), "grip_scale": 0.88},
 	"shotgun_ammo": {"grip_pos": Vector3(0.0, 0.04, 0.0), "grip_rot": Vector3(0.0, 0.0, 0.0), "grip_scale": 0.88},
 	"sniper_ammo": {"grip_pos": Vector3(0.0, 0.04, 0.0), "grip_rot": Vector3(0.0, 0.0, 0.0), "grip_scale": 0.88},
+}
+
+# The imported GLB origins are not uniformly placed at the hand grip. Fractions
+# select the hand-contact point inside each normalized mesh AABB (0..1 per axis).
+# This lets ItemController place the actual handle/grip at the bone or viewmodel
+# target instead of placing an arbitrary asset origin there.
+const ITEM_GRIP_ANCHORS: Dictionary = {
+	# Long tools: ALL verified Z-axis GLBs have handle at +Z (fraction ~0.82..0.88),
+	# working head/blade/claw at -Z (fraction ~0.0..0.25).
+	"axe": Vector3(0.5, 0.5, 0.86),
+	"pickaxe": Vector3(0.5, 0.5, 0.88),
+	"sledge_hammer": Vector3(0.5, 0.5, 0.86),
+	"crowbar": Vector3(0.5, 0.5, 0.82),
+	"wrench": Vector3(0.5, 0.5, 0.78),
+	"poker": Vector3(0.5, 0.5, 0.84),
+	"spade": Vector3(0.5, 0.5, 0.82),
+	"pitchfork": Vector3(0.5, 0.5, 0.86),
+	"chainsaw_pole": Vector3(0.12, 0.5, 0.5),
+	"sickle": Vector3(0.82, 0.5, 0.5),
+	# Shields are held behind their face near the center; other compact items use center.
+	"police_shield": Vector3(0.5, 0.28, 0.5),
+	"stop_sign_shield": Vector3(0.5, 0.25, 0.5),
+	"garbage_lid_shield": Vector3(0.5, 0.25, 0.5),
+	# Blades/bats are held near the handle end, opposite their tip.
+	"baseball_bat": Vector3(0.5, 0.5, 0.88),
+	"pipe": Vector3(0.5, 0.5, 0.82),
+	"police_baton": Vector3(0.5, 0.5, 0.82),
+	"dagger": Vector3(0.5, 0.5, 0.88),
+	"hunters_knife": Vector3(0.5, 0.5, 0.88),
+	"machete": Vector3(0.5, 0.5, 0.84),
+	# Firearm grips sit at receiver/trigger (near +Z stock); muzzle points -Z.
+	"revolver": Vector3(0.5, 0.18, 0.68),
+	"shotgun": Vector3(0.5, 0.22, 0.68),
+	"shotgun_double": Vector3(0.5, 0.22, 0.68),
+	"shotgun_serrated": Vector3(0.5, 0.22, 0.68),
+	"rifle": Vector3(0.32, 0.5, 0.68),
+	"rifle_alt": Vector3(0.32, 0.5, 0.68),
+	"sniper": Vector3(0.32, 0.5, 0.70),
+	"gasoline_bomb": Vector3(0.5, 0.22, 0.5),
+	"pistol_ammo": Vector3(0.5, 0.5, 0.5),
+	"shotgun_ammo": Vector3(0.5, 0.5, 0.5),
+	"sniper_ammo": Vector3(0.5, 0.5, 0.5),
 }
 
 static var _by_id: Dictionary = {}
@@ -262,6 +283,36 @@ static func get_grip_tp(item_id: String) -> Dictionary:
 	}
 
 
+static func get_grip_anchor(item_id: String, bounds: AABB) -> Vector3:
+	var fraction: Vector3 = ITEM_GRIP_ANCHORS.get(item_id, Vector3(0.5, 0.5, 0.5)) as Vector3
+	return bounds.position + bounds.size * fraction
+
+
+static func apply_grip_transform(node: Node3D, item_id: String, grip: Dictionary, normalized_bounds: AABB, first_person := false) -> void:
+	var g_pos: Vector3 = grip.get("grip_pos", Vector3.ZERO) as Vector3
+	var g_rot: Vector3 = grip.get("grip_rot", Vector3.ZERO) as Vector3
+	var g_scale: float = float(grip.get("grip_scale", 1.0))
+	if first_person:
+		# Camera-close models otherwise dominate the screen. Keep the real grip
+		# point fixed while reducing the visible model size slightly.
+		g_scale *= 0.82
+	node.rotation_degrees = g_rot
+	var parent_scale := 1.0
+	var parent_3d := node.get_parent() as Node3D
+	if parent_3d is BoneAttachment3D:
+		var basis_scale: Vector3 = parent_3d.global_transform.basis.get_scale()
+		var max_parent_scale: float = maxf(basis_scale.x, maxf(basis_scale.y, basis_scale.z))
+		if max_parent_scale > 0.01:
+			parent_scale = 1.0 / max_parent_scale
+	var scale_adjust: float = g_scale * parent_scale
+	var anchor: Vector3 = get_grip_anchor(item_id, normalized_bounds)
+	var rot_basis := Basis.from_euler(Vector3(deg_to_rad(g_rot.x), deg_to_rad(g_rot.y), deg_to_rad(g_rot.z)))
+	# The imported scene root is not consistently at its physical handle. Place
+	# the chosen point on the model bounds directly at the attachment hand.
+	node.position = g_pos - rot_basis * (anchor * scale_adjust)
+	node.scale = node.scale * scale_adjust
+
+
 static func is_left_hand_item(item_id: String) -> bool:
 	var d: Dictionary = get_item(item_id)
 	return int(d.get("cat", Category.TOOL)) == Category.SHIELD
@@ -287,21 +338,22 @@ static func normalize_item_scale(node: Node3D, item_id: String) -> AABB:
 	if max_dim < 0.001:
 		return AABB(Vector3(-0.15, -0.15, -0.15), Vector3(0.3, 0.3, 0.3))
 	var d: Dictionary = get_item(item_id)
-	var cat: int = int(d.get("cat", Category.TOOL))
-	var want_len: float = 0.85
-	match cat:
-		Category.AMMO: want_len = 0.34
-		Category.THROWABLE: want_len = 0.32
-		Category.SHIELD: want_len = 1.05
-		Category.FIREARM:
-			var id_s: String = String(d.get("id", ""))
-			want_len = 1.18 if id_s == "sniper" else (0.34 if id_s == "revolver" else 0.92)
-		Category.MELEE:
-			var id_m: String = String(d.get("id", ""))
-			want_len = 0.42 if id_m in ["dagger", "hunters_knife"] else 0.82
-		Category.TOOL:
-			var id_t: String = String(d.get("id", ""))
-			want_len = 1.45 if id_t in ["chainsaw_pole", "spade", "pitchfork"] else (0.92 if id_t in ["axe", "pickaxe", "sledge_hammer", "crowbar", "poker"] else 0.52)
+	var id_s: String = String(d.get("id", item_id))
+	const TARGET_LENGTHS: Dictionary = {
+		"spade": 1.15,
+		"pickaxe": 0.90,
+		"sledge_hammer": 0.95,
+		"axe": 0.80,
+		"crowbar": 0.70,
+		"chainsaw_pole": 1.05,
+		"rifle": 0.92,
+		"police_shield": 0.95,
+		"machete": 0.55,
+		"pipe": 0.65,
+		"wrench": 0.35,
+		"rifle_ammo": 0.25,
+	}
+	var want_len: float = float(TARGET_LENGTHS.get(id_s, 0.75))
 	var s: float = want_len / max_dim
 	node.scale = Vector3(s, s, s)
 	var scaled_aabb: AABB = AABB(aabb.position * s, aabb.size * s)

@@ -29,6 +29,7 @@ var _stuck_timer: float = 0.0
 var _ray_timer: float = 0.0
 var _steer_angle: float = 0.0
 var _far_mode: bool = false
+var _simulation_active: bool = true
 
 
 func setup(
@@ -63,6 +64,10 @@ func setup(
 	var visual: Node3D = rig["root"]
 	visual.name = "CarVisual"
 	add_child(visual)
+	for mesh_node in visual.find_children("*", "MeshInstance3D", true, false):
+		var mesh_instance := mesh_node as MeshInstance3D
+		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mesh_instance.visibility_range_end = 420.0
 
 	var sz: Vector3 = rig["size"]
 	var cs := CollisionShape3D.new()
@@ -136,6 +141,24 @@ func setup(
 		dir.y = 0.0
 		if dir.length_squared() > 0.01:
 			rotation = Vector3(0.0, atan2(-dir.x, -dir.z), 0.0)
+
+
+func set_simulation_active(active: bool) -> void:
+	if _simulation_active == active:
+		return
+	_simulation_active = active
+	freeze = not active
+	if active:
+		sleeping = false
+		_reset_to_nearest_waypoint()
+	else:
+		engine_force = 0.0
+		brake = 0.0
+		steering = 0.0
+
+
+func is_simulation_active() -> bool:
+	return _simulation_active
 
 
 func _check_obstacle_ahead() -> bool:
@@ -218,7 +241,7 @@ func _reset_to_nearest_waypoint() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if waypoints.size() < 2:
+	if not _simulation_active or waypoints.size() < 2:
 		return
 
 	# Lightweight distance LOD (disable shadows far away & throttle obstacle checks)

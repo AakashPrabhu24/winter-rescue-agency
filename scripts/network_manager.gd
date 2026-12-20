@@ -13,13 +13,16 @@ signal dispatch_synced(event_data: Dictionary)
 signal heli_synced(heli_state: Dictionary)
 signal mission_synced(mission_state: Dictionary)
 signal mission_completed_synced(completion_data: Dictionary)
+signal route_planned(route_data: Dictionary)
 signal server_error(code: String, message: String)
 signal connection_failed(reason: String)
 signal connection_state_changed(connected: bool, status_text: String)
 
 enum ConnState { DISCONNECTED, CONNECTING, CONNECTED }
 
-const HANDSHAKE_TIMEOUT_SEC: float = 5.0
+const CONNECT_TIMEOUT_SEC: float = 12.0
+const ROOM_HANDSHAKE_TIMEOUT_SEC: float = 12.0
+const KEEPALIVE_PING_INTERVAL_SEC: float = 240.0 # Keep AWS API Gateway 10-min idle socket alive
 const PLAYER_STATE_INTERVAL_SEC: float = 0.07 # ~14.3 Hz
 const HELI_STATE_INTERVAL_SEC: float = 0.068  # ~15 Hz
 const FATAL_ENTRY_ERRORS: Array[String] = ["ROOM_NOT_FOUND", "ROOM_FULL"]
@@ -32,6 +35,7 @@ var _intentional_close: bool = false
 var _pending_action: Dictionary = {}
 var _pending_sent: bool = false
 var _handshake_timer: float = 0.0
+var _keepalive_timer: float = 0.0
 
 var _last_player_send_sec: float = -10.0
 var _last_heli_send_sec: float = -10.0
@@ -62,6 +66,8 @@ func _process(delta: float) -> void:
 		_handshake_timer += delta
 		if ws_state == WebSocketPeer.STATE_OPEN:
 			_conn_state = ConnState.CONNECTED
+			_handshake_timer = 0.0
+			_keepalive_timer = 0.0
 			connection_state_changed.emit(true, "CONNECTED")
 			if not _pending_sent and not _pending_action.is_empty():
 				_send_json(_pending_action)
@@ -72,8 +78,8 @@ func _process(delta: float) -> void:
 			var msg: String = "Connection closed during handshake (%d%s)" % [code, (": " + reason) if reason != "" else ""]
 			_handle_unexpected_disconnect(msg)
 			return
-		elif _handshake_timer >= HANDSHAKE_TIMEOUT_SEC:
-			_handle_unexpected_disconnect("Connection timed out after %.1fs" % HANDSHAKE_TIMEOUT_SEC)
+		elif _handshake_timer >= CONNECT_TIMEOUT_SEC:
+			_handle_unexpected_disconnect("Connection timed out after %.1fs (check wss:// URL & AWS deployment)" % CONNECT_TIMEOUT_SEC)
 			return
 
 	while _ws.get_available_packet_count() > 0:
@@ -86,12 +92,19 @@ func _process(delta: float) -> void:
 			if text_bin != "":
 				_handle_raw_message(text_bin)
 
-	# If we're still awaiting room_created / room_joined response after socket open, enforce handshake timeout
+	# If we're still awaiting room_created / room_joined response after socket open, enforce room timeout
 	if _conn_state == ConnState.CONNECTED and not _in_room:
 		_handshake_timer += delta
-		if _handshake_timer >= HANDSHAKE_TIMEOUT_SEC:
-			_handle_unexpected_disconnect("Room handshake timed out after %.1fs" % HANDSHAKE_TIMEOUT_SEC)
+		if _handshake_timer >= ROOM_HANDSHAKE_TIMEOUT_SEC:
+			_handle_unexpected_disconnect("Room handshake timed out after %.1fs (AWS Lambda cold start or error)" % ROOM_HANDSHAKE_TIMEOUT_SEC)
 			return
+
+	# Periodic keepalive ping so AWS API Gateway does not drop idle lobby/receptionist sockets after 10 min
+	if _conn_state == ConnState.CONNECTED and _in_room and ws_state == WebSocketPeer.STATE_OPEN:
+		_keepalive_timer += delta
+		if _keepalive_timer >= KEEPALIVE_PING_INTERVAL_SEC:
+			_keepalive_timer = 0.0
+			_send_json({"action": "ping"})
 
 	ws_state = _ws.get_ready_state()
 	if _conn_state == ConnState.CONNECTED and ws_state == WebSocketPeer.STATE_CLOSED:
@@ -247,6 +260,17 @@ func send_mission_complete(completion_data: Dictionary) -> void:
 	_send_json(msg)
 
 
+func send_plan_route(request_data: Dictionary) -> bool:
+	if not is_ws_connected():
+		return false
+	var msg: Dictionary = _serialize_value(request_data) as Dictionary
+	msg["action"] = "plan_route"
+	msg["room_code"] = _get_room_code()
+	msg["player_id"] = _get_player_id()
+	_send_json(msg)
+	return true
+
+
 func disconnect_from_server(fallback_to_solo: bool = false) -> void:
 	_intentional_close = true
 	if _ws.get_ready_state() == WebSocketPeer.STATE_OPEN or _ws.get_ready_state() == WebSocketPeer.STATE_CONNECTING:
@@ -292,6 +316,16 @@ func _begin_connect(ws_url: String, initial_payload: Dictionary) -> void:
 		connection_failed.emit("WebSocket URL must start with ws:// or wss://")
 		return
 
+	# Browsers block insecure ws:// WebSockets from HTTPS origins (mixed content).
+	if OS.has_feature("web") and ws_url.begins_with("ws://"):
+		var proto: String = ""
+		if Engine.has_singleton("JavaScriptBridge"):
+			proto = String(JavaScriptBridge.eval("window.location ? window.location.protocol : ''", true)).to_lower()
+		if proto == "https:":
+			connection_state_changed.emit(false, "HTTPS NEEDS WSS")
+			connection_failed.emit("HTTPS page cannot connect to insecure ws:// URL. Paste your AWS wss://.../prod endpoint.")
+			return
+
 	_ws = WebSocketPeer.new()
 	_ws.inbound_buffer_size = 262144
 	_ws.outbound_buffer_size = 262144
@@ -319,6 +353,7 @@ func _reset_socket_state() -> void:
 	_pending_action = {}
 	_pending_sent = false
 	_handshake_timer = 0.0
+	_keepalive_timer = 0.0
 	_room_code = ""
 	_player_id = ""
 
@@ -368,6 +403,9 @@ func _handle_raw_message(raw_text: String) -> void:
 		return
 
 	match msg_type:
+		"pong":
+			return
+
 		"room_created":
 			_in_room = true
 			_handshake_timer = 0.0
@@ -432,6 +470,11 @@ func _handle_raw_message(raw_text: String) -> void:
 
 		"mission_complete":
 			mission_completed_synced.emit(msg)
+
+		"route_planned":
+			var rd: Dictionary = msg.get("route", {}) as Dictionary if msg.get("route") is Dictionary else {}
+			if not rd.is_empty():
+				route_planned.emit(rd)
 
 		"error":
 			var err_code: String = String(msg.get("code", "UNKNOWN_ERROR"))
@@ -501,7 +544,15 @@ func _sanitize_name(raw_name: String) -> String:
 
 func _sanitize_ws_url(raw_url: String) -> String:
 	var cleaned: String = raw_url.strip_edges()
-	return cleaned if cleaned != "" else "ws://127.0.0.1:8765"
+	if cleaned == "":
+		return "ws://127.0.0.1:8765"
+	if cleaned.begins_with("https://"):
+		cleaned = "wss://" + cleaned.substr(8)
+	elif cleaned.begins_with("http://"):
+		cleaned = "ws://" + cleaned.substr(7)
+	while cleaned.ends_with("/"):
+		cleaned = cleaned.left(cleaned.length() - 1)
+	return cleaned
 
 
 func _serialize_value(v: Variant) -> Variant:

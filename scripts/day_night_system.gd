@@ -183,6 +183,7 @@ var _night_lights: Array[Dictionary] = []
 var _night_emissive_mats: Array[Dictionary] = []
 var _rim_materials: Array[ShaderMaterial] = []
 var _elapsed: float = 0.0
+var _state_update_accum: float = 0.0
 var _speed_idx: int = 0
 var _current_night_factor: float = 0.0
 var _current_rim_color: Color = Color(0.75, 0.88, 1.0)
@@ -211,8 +212,12 @@ func setup(
 
 	if _sun_light:
 		_sun_light.shadow_enabled = true
-		_sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		_sun_light.directional_shadow_split_1 = 0.24
+		if OS.has_feature("web"):
+			_sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+			_sun_light.directional_shadow_max_distance = 70.0
+		else:
+			_sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			_sun_light.directional_shadow_split_1 = 0.24
 		_sun_light.shadow_normal_bias = 1.4
 
 	# Create cool silver-blue MoonLight sibling for crisp night illumination
@@ -220,9 +225,9 @@ func setup(
 	_moon_light.name = "MoonLight"
 	_moon_light.light_color = Color(0.68, 0.80, 1.0)
 	_moon_light.light_energy = 0.0
-	_moon_light.shadow_enabled = true
-	_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_moon_light.directional_shadow_max_distance = 140.0
+	_moon_light.shadow_enabled = not OS.has_feature("web")
+	_moon_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if OS.has_feature("web") else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	_moon_light.directional_shadow_max_distance = 70.0 if OS.has_feature("web") else 140.0
 	add_child(_moon_light)
 
 	# Upgrade SkySphere to procedural day/evening/night sky shader and follow camera forever
@@ -240,13 +245,17 @@ func setup(
 
 
 func _configure_environment() -> void:
+	var is_web := OS.has_feature("web")
 	_env.background_mode = Environment.BG_COLOR
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	_env.tonemap_white = 1.25
 	_env.fog_enabled = true
 	_env.fog_sky_affect = 0.0
-	_env.glow_enabled = true
+	_env.ssao_enabled = false
+	_env.ssr_enabled = false
+	_env.volumetric_fog_enabled = false
+	_env.glow_enabled = not is_web
 	_env.glow_intensity = 0.28
 	_env.glow_strength = 0.78
 	_env.glow_bloom = 0.14
@@ -256,6 +265,8 @@ func _configure_environment() -> void:
 func register_night_light(light: Light3D, day_energy: float = 0.0, night_energy: float = 3.5) -> void:
 	if light == null:
 		return
+	if OS.has_feature("web") and (light is OmniLight3D or light is SpotLight3D):
+		light.shadow_enabled = false
 	_night_lights.append({"light": light, "day": day_energy, "night": night_energy})
 	_update_single_light(_night_lights.back(), _current_night_factor)
 
@@ -296,7 +307,12 @@ func _process(delta: float) -> void:
 		var cam := get_viewport().get_camera_3d()
 		if cam:
 			_sky_sphere.global_position = cam.global_position
-	_apply_state(false)
+	# Environment, light and material updates are expensive and the cycle changes
+	# slowly. Apply them at 30 Hz while keeping the sky camera-following per frame.
+	_state_update_accum += delta
+	if _state_update_accum >= 1.0 / 30.0:
+		_state_update_accum = fmod(_state_update_accum, 1.0 / 30.0)
+		_apply_state(false)
 
 
 func set_time_of_day(t: float) -> void:
@@ -481,12 +497,18 @@ func _apply_state(force_emit: bool) -> void:
 		_env.fog_sun_scatter = 0.28 if not weather_night_squall else 0.08
 		_env.tonemap_mode = Environment.TONE_MAPPER_ACES
 		_env.tonemap_exposure = float(s["exposure"]) * (0.88 if weather_night_squall else 1.0)
-		_env.glow_enabled = true
-		_env.glow_normalized = true
-		_env.glow_hdr_threshold = 0.92
-		_env.glow_intensity = clampf(float(s["glow"]) * 0.82 + (0.14 if weather_blizzard else 0.0), 0.0, 0.78)
-		_env.glow_bloom = 0.14
-		_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+		if OS.has_feature("web"):
+			_env.glow_enabled = false
+			_env.ssao_enabled = false
+			_env.ssr_enabled = false
+			_env.volumetric_fog_enabled = false
+		else:
+			_env.glow_enabled = true
+			_env.glow_normalized = true
+			_env.glow_hdr_threshold = 0.92
+			_env.glow_intensity = clampf(float(s["glow"]) * 0.82 + (0.14 if weather_blizzard else 0.0), 0.0, 0.78)
+			_env.glow_bloom = 0.14
+			_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 		_env.adjustment_enabled = true
 		_env.adjustment_contrast = (1.08 if not weather_blizzard else 0.98) + _alt_factor * 0.04
 		_env.adjustment_saturation = (1.08 if not weather_blizzard else 0.78) - _alt_factor * 0.16

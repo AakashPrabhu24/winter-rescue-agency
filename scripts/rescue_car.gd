@@ -47,6 +47,9 @@ var _steer_angle: float = 0.0
 var _reversing: bool = false
 var _on_snow: bool = true
 var _rpm_pct: float = 0.0
+var _kia_wheel_rigs: Array[Dictionary] = []
+var _kia_wheel_spin_rad: float = 0.0
+var _kia_wheel_radius: float = 0.40
 
 
 func _ready() -> void:
@@ -201,6 +204,8 @@ func _replace_with_car_pack_rig() -> void:
 				if w:
 					w.position = pair[1]
 					w.wheel_radius = wr
+			_kia_wheel_radius = wr
+			_setup_kia_wheel_rigs(raw)
 
 			# Position emergency lightbar & brake/reverse lights flush on Tasman body
 			var bar_r := get_node_or_null("LightBarRed") as Node3D
@@ -474,6 +479,62 @@ func _setup_name_tag() -> void:
 	_name_tag = null
 
 
+func _setup_kia_wheel_rigs(raw: Node3D) -> void:
+	_kia_wheel_rigs.clear()
+	var targets: Array[Dictionary] = [
+		{"matches": ["Ttire_FL_18", "tire_FL"], "steerable": true},
+		{"matches": ["Ttire_FR_31", "tire_FR"], "steerable": true},
+		{"matches": ["wheel rear_48", "wheel_rear_48"], "steerable": false},
+	]
+	for tspec in targets:
+		var match_list: Array = tspec["matches"] as Array
+		var found: Node3D = null
+		for ch in raw.find_children("*", "Node3D", true, false):
+			var cnm: String = String(ch.name)
+			for ms in match_list:
+				if String(ms).to_lower() in cnm.to_lower():
+					found = ch as Node3D
+					break
+			if found != null:
+				break
+		if found == null:
+			continue
+		# Compute exact wheel-hub center in VehicleBody3D local space from its child mesh AABBs
+		var w_aabb := AABB()
+		var first := true
+		var inv_car := global_transform.affine_inverse()
+		for mch in found.find_children("*", "MeshInstance3D", true, false):
+			var mi := mch as MeshInstance3D
+			if mi.mesh == null:
+				continue
+			var ma: AABB = (inv_car * mi.global_transform) * mi.get_aabb()
+			w_aabb = ma if first else w_aabb.merge(ma)
+			first = false
+		if first:
+			continue
+		var hub_local: Vector3 = w_aabb.get_center()
+		var steer_pivot := Node3D.new()
+		steer_pivot.name = "SteerPivot_" + String(match_list[0]).replace(" ", "_")
+		steer_pivot.position = hub_local
+		add_child(steer_pivot)
+
+		var spin_pivot := Node3D.new()
+		spin_pivot.name = "SpinPivot_" + String(match_list[0]).replace(" ", "_")
+		steer_pivot.add_child(spin_pivot)
+
+		var saved_gxf: Transform3D = found.global_transform
+		found.get_parent().remove_child(found)
+		spin_pivot.add_child(found)
+		found.global_transform = saved_gxf
+
+		_kia_wheel_rigs.append({
+			"steer_pivot": steer_pivot,
+			"spin_pivot": spin_pivot,
+			"steerable": bool(tspec["steerable"]),
+		})
+	print("[RescueCar] Rigged %d Kia Tasman moving wheel assemblies (spin + front steer)." % _kia_wheel_rigs.size())
+
+
 func _collect_meshes(node: Node, out_list: Array[MeshInstance3D]) -> void:
 	if node is MeshInstance3D:
 		out_list.append(node as MeshInstance3D)
@@ -564,7 +625,7 @@ func _physics_process(delta: float) -> void:
 		steering = _steer_angle
 
 		# Reverse gear logic (only reverses after coming to a near-stop)
-		if brake_in > 0.1 and forward_speed < 1.2 and entity.fuel > 0.0:
+		if brake_in > 0.1 and forward_speed < 1.2:
 			_reversing = true
 		elif throttle_in > 0.1 or forward_speed > 1.8:
 			_reversing = false
@@ -579,8 +640,7 @@ func _physics_process(delta: float) -> void:
 				desired_brake = throttle_in * max_brake_force
 				is_braking = true
 		else:
-			if entity.fuel > 0.0:
-				desired_force = -throttle_in * max_engine_force
+			desired_force = -throttle_in * max_engine_force
 			if brake_in > 0.1:
 				desired_brake = brake_in * max_brake_force
 				is_braking = true
@@ -591,8 +651,6 @@ func _physics_process(delta: float) -> void:
 
 		engine_force = desired_force
 		brake = desired_brake
-		if absf(desired_force) > 10.0:
-			entity.fuel = maxf(0.0, entity.fuel - entity.fuel_burn_rate * delta)
 
 		_rpm_pct = lerpf(_rpm_pct, clampf(14.0 + maxf(throttle_in, brake_in if _reversing else 0.0) * 62.0 + (speed_abs / 30.0) * 24.0, 12.0, 100.0), 6.0 * delta)
 		entity.update_chase_camera(delta, forward_speed)
@@ -603,6 +661,17 @@ func _physics_process(delta: float) -> void:
 		_steer_angle = 0.0
 		steering = 0.0
 		_rpm_pct = lerpf(_rpm_pct, 0.0, 3.0 * delta)
+
+	# Spin & steer the real Kia Tasman 2025 tires accurately with vehicle velocity and steering angle
+	if not _kia_wheel_rigs.is_empty():
+		_kia_wheel_spin_rad -= (forward_speed / maxf(0.25, _kia_wheel_radius)) * delta
+		for wrig in _kia_wheel_rigs:
+			var sp: Node3D = wrig.get("steer_pivot") as Node3D
+			var rp: Node3D = wrig.get("spin_pivot") as Node3D
+			if is_instance_valid(sp) and bool(wrig.get("steerable", false)):
+				sp.rotation.y = _steer_angle
+			if is_instance_valid(rp):
+				rp.rotation.x = _kia_wheel_spin_rad
 
 	# Tune wheel friction slip (handbrake temporarily drops rear slip for drifting/sliding)
 	for w in [_w_fl, _w_fr]:
@@ -632,6 +701,9 @@ func _physics_process(delta: float) -> void:
 		_exhaust.emitting = entity != null and entity.is_active
 
 	if entity:
+		var audio := get_node_or_null("/root/AudioManager")
+		if audio:
+			audio.update_vehicle_audio(entity.is_active, speed_abs / 30.0, entity.is_active and Input.get_action_strength("veh_throttle") > 0.1, entity.is_active and Input.get_action_strength("veh_brake") > 0.1, delta)
 		entity.emit_telemetry(speed_kmh, _rpm_pct, global_position.y)
 
 
@@ -648,6 +720,8 @@ func _apply_lights(on: bool) -> void:
 
 
 func _apply_siren(on: bool) -> void:
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio: audio.set_siren(on)
 	if not on:
 		if _siren_red: _siren_red.visible = false
 		if _siren_blue: _siren_blue.visible = false

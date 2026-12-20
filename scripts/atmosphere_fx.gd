@@ -61,9 +61,32 @@ func apply_web_perf_mode(enabled: bool = true) -> void:
 		for ch in _mist_root.get_children():
 			if ch is Node3D:
 				(ch as Node3D).visible = (not enabled) or (idx % 3 == 0)
+			if enabled and ch is MeshInstance3D:
+				var mi := ch as MeshInstance3D
+				if mi.mesh is QuadMesh:
+					var qm := mi.mesh as QuadMesh
+					if qm.material is ShaderMaterial:
+						var std := StandardMaterial3D.new()
+						std.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+						std.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+						std.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+						std.cull_mode = BaseMaterial3D.CULL_DISABLED
+						std.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+						std.albedo_color = Color(0.86, 0.90, 0.96, 0.16)
+						qm.material = std
 			idx += 1
-	if _dust_motes:
-		_dust_motes.amount = 40 if enabled else 80
+	if enabled:
+		_mist_mats.clear()
+		if _snow_mid:
+			_snow_mid.amount = mini(_snow_mid.amount, 70)
+		if _snow_powder:
+			_snow_powder.amount = mini(_snow_powder.amount, 50)
+		if _spindrift:
+			_spindrift.amount = mini(_spindrift.amount, 16)
+		if _dust_motes:
+			_dust_motes.amount = mini(_dust_motes.amount, 20)
+	elif _dust_motes:
+		_dust_motes.amount = 80
 	_apply_mood_and_weather()
 
 
@@ -81,12 +104,13 @@ func setup(day_night: DayNightSystem, legacy_snow: GPUParticles3D = null) -> voi
 
 	_build_snow_layers()
 	_build_valley_mist_banks()
-	_build_post_process_overlay()
+	if not _is_web_perf():
+		_build_post_process_overlay()
 	if _is_web_perf():
 		apply_web_perf_mode(true)
 	else:
 		_apply_mood_and_weather()
-	print("[AtmosphereFX] Overhaul active — 5 atmospheric layers + cinematic post-processing shader.")
+	print("[AtmosphereFX] Overhaul active — 5 atmospheric layers (web_perf=%s)." % str(_is_web_perf()))
 
 
 func set_weather(wind: float, blizzard: bool, night_squall: bool, glitch: float = 0.0) -> void:
@@ -404,8 +428,10 @@ func _apply_mood_and_weather() -> void:
 	var p_mult: float = 0.5 if _is_web_perf() else 1.0
 
 	# Scale particle counts & wind velocities cleanly with mission storm level + altitude
+	# On Web, strictly cap total active particles across all layers to <= 200 (70+50+16+20 = 156).
 	if _snow_mid:
-		_snow_mid.amount = maxi(1, int(round(float(clampi(int(round(190.0 * (0.75 + w * 0.65) * (1.35 if _blizzard else 1.0))), 160, 640)) * p_mult)))
+		var mid_amt: int = maxi(1, int(round(float(clampi(int(round(190.0 * (0.75 + w * 0.65) * (1.35 if _blizzard else 1.0))), 160, 640)) * p_mult)))
+		_snow_mid.amount = mini(mid_amt, 70) if _is_web_perf() else mid_amt
 		var pm1: ParticleProcessMaterial = _snow_mid.process_material as ParticleProcessMaterial
 		if pm1:
 			pm1.direction = Vector3(0.24 * w, -1.0, 0.09 * w).normalized()
@@ -414,7 +440,8 @@ func _apply_mood_and_weather() -> void:
 			pm1.turbulence_noise_strength = 1.4 + w * 1.1
 
 	if _snow_powder:
-		_snow_powder.amount = maxi(1, int(round(float(clampi(int(round(200.0 * (0.55 + w * 0.85) * (1.45 if _blizzard else 1.0))), 120, 720)) * p_mult)))
+		var pow_amt: int = maxi(1, int(round(float(clampi(int(round(200.0 * (0.55 + w * 0.85) * (1.45 if _blizzard else 1.0))), 120, 720)) * p_mult)))
+		_snow_powder.amount = mini(pow_amt, 50) if _is_web_perf() else pow_amt
 		var pm2: ParticleProcessMaterial = _snow_powder.process_material as ParticleProcessMaterial
 		if pm2:
 			pm2.direction = Vector3(0.65 * w, -0.72, 0.24 * w).normalized()
@@ -422,7 +449,8 @@ func _apply_mood_and_weather() -> void:
 			pm2.initial_velocity_max = 14.0 + w * 6.8
 
 	if _spindrift:
-		_spindrift.amount = maxi(1, int(round(float(clampi(int(round(32.0 * (0.75 + w * 0.65) * (1.5 if _blizzard else 1.0))), 24, 96)) * p_mult)))
+		var sp_amt: int = maxi(1, int(round(float(clampi(int(round(32.0 * (0.75 + w * 0.65) * (1.5 if _blizzard else 1.0))), 24, 96)) * p_mult)))
+		_spindrift.amount = mini(sp_amt, 16) if _is_web_perf() else sp_amt
 		var pm3: ParticleProcessMaterial = _spindrift.process_material as ParticleProcessMaterial
 		if pm3:
 			pm3.initial_velocity_min = 2.8 + w * 2.6

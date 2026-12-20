@@ -17,17 +17,18 @@ const UITheme := preload("res://scripts/ui_theme.gd")
 
 enum State { IDLE, EQUIPPING, USING, BLOCKING, RELOADING, THROWING }
 
-const MAX_SLOTS: int = 9
+const MAX_SLOTS: int = 2
+const MAX_RESERVE_AMMO_PER_TYPE: int = 300
 const EQUIP_DURATION: float = 0.18
 const HIT_STOP_DURATION: float = 0.045
 const DROP_CLEARANCE_DIST: float = 1.15
 const COLLISION_EXEMPT_TIME: float = 0.35
 
-var hotbar: Array[String] = ["axe", "wrench", "revolver", "shotgun", "sniper", "police_shield", "gasoline_bomb", "spade", "crowbar"]
+var hotbar: Array[String] = ["spade", "pickaxe"]
 var active_slot: int = 0
 var state: State = State.IDLE
 var mag_ammo: Dictionary = {}
-var reserve_ammo: Dictionary = {"pistol": 60, "shotgun": 24, "sniper": 15}
+var reserve_ammo: Dictionary = {"rifle": 0}
 
 var _player: CharacterBody3D
 var _car: Node
@@ -69,6 +70,7 @@ var _sway_offset: Vector2 = Vector2.ZERO
 var _muzzle_flash_timer: float = 0.0
 
 var _focused_item: Node = null
+var _focused_wall_slot: Dictionary = {}
 var _near_bed: bool = false
 
 # HUD
@@ -90,10 +92,10 @@ func setup(player: CharacterBody3D, car: Node, world_parent: Node) -> void:
 	_car = car
 	_world_parent = world_parent
 
-	# Pre-fill magazines for all firearms
+	# Rifle starts low-mag (10 rounds) with 0 reserve so Rifle Ammo pickup is required to reload & fire more
 	for d: Dictionary in ItemCatalogScript.ITEMS:
 		if int(d.get("cat", 0)) == ItemCatalogScript.Category.FIREARM:
-			mag_ammo[String(d["id"])] = int(d.get("mag", 6))
+			mag_ammo[String(d["id"])] = 10
 
 	# Attach 1st-person viewmodel pivot right to the player's FirstPersonCamera
 	var fp_cam: Camera3D = _player.get_node_or_null("CameraPivot/FirstPersonCamera") as Camera3D
@@ -166,24 +168,32 @@ func add_item_to_hotbar(item_id: String) -> bool:
 	if int(spec.get("cat", 0)) == ItemCatalogScript.Category.AMMO:
 		var atype: String = String(spec.get("ammo", "pistol"))
 		var grant: int = int(spec.get("grant", 12))
-		reserve_ammo[atype] = int(reserve_ammo.get(atype, 0)) + grant
-		_show_toast("+%d %s Ammo" % [grant, atype.to_upper()])
+		var current: int = int(reserve_ammo.get(atype, 0))
+		var added: int = mini(grant, MAX_RESERVE_AMMO_PER_TYPE - current)
+		if added <= 0:
+			_show_toast("%s ammo reserve is full" % atype.to_upper())
+			return false
+		reserve_ammo[atype] = current + added
+		_play_sfx("item_pickup", -5.5, 1.12)
+		_show_toast("+%d %s Ammo" % [added, atype.to_upper()])
 		_refresh_hotbar_ui()
 		return true
 
-	# Place into active slot if empty, otherwise first empty slot
-	if hotbar[active_slot] == "":
-		hotbar[active_slot] = item_id
-		_equip_slot(active_slot)
-		_show_toast("Added %s" % String(spec.get("name", item_id)))
-		return true
-	for i: int in range(MAX_SLOTS):
+	var target_slot: int = _find_empty_hotbar_slot()
+	if target_slot < 0:
+		_show_toast("Inventory full (2/2) — press [G] to drop an item")
+		return false
+	hotbar[target_slot] = item_id
+	_equip_slot(target_slot)
+	_show_toast("Added %s" % String(spec.get("name", item_id)))
+	return true
+
+
+func _find_empty_hotbar_slot() -> int:
+	for i: int in range(mini(MAX_SLOTS, hotbar.size())):
 		if hotbar[i] == "":
-			hotbar[i] = item_id
-			_equip_slot(i)
-			_show_toast("Added %s" % String(spec.get("name", item_id)))
-			return true
-	return false
+			return i
+	return -1
 
 
 func remove_active_item() -> String:
@@ -239,12 +249,15 @@ func _update_visibility() -> void:
 	var on_foot: bool = _is_player_on_foot() and not _hidden_for_vehicle
 	var is_tp: bool = _is_third_person_active()
 	var is_fp: bool = on_foot and not is_tp
+	var has_tool: bool = get_active_item_id() != ""
 	if _hud:
 		_hud.visible = on_foot
 	if _vm_pivot:
 		_vm_pivot.visible = is_fp
 	if is_instance_valid(_tp_model):
 		_tp_model.visible = on_foot and is_tp
+	if is_instance_valid(_player) and _player.has_method("set_fp_arms_hidden"):
+		_player.call("set_fp_arms_hidden", is_fp and has_tool)
 
 
 # --- Third-person Bone Attachments ---
@@ -341,11 +354,31 @@ func _build_hud() -> void:
 		var sz: Vector2 = _scope_overlay.size
 		var ctr: Vector2 = sz * 0.5
 		var r: float = minf(sz.x, sz.y) * 0.34
-		_scope_overlay.draw_arc(ctr, r, 0.0, TAU, 72, Color(0.02, 0.03, 0.05, 0.95), maxf(sz.x, sz.y) * 0.65)
-		_scope_overlay.draw_arc(ctr, r, 0.0, TAU, 72, Color(0.45, 0.90, 1.0, 0.85), 2.5)
-		_scope_overlay.draw_line(Vector2(ctr.x - r, ctr.y), Vector2(ctr.x + r, ctr.y), Color(0.9, 0.95, 1.0, 0.8), 1.4)
-		_scope_overlay.draw_line(Vector2(ctr.x, ctr.y - r), Vector2(ctr.x, ctr.y + r), Color(0.9, 0.95, 1.0, 0.8), 1.4)
-		_scope_overlay.draw_circle(ctr, 3.0, Color(1.0, 0.32, 0.25, 0.95))
+		var r_out: float = maxf(sz.x, sz.y) * 1.15
+		var mask_col := Color(0.02, 0.03, 0.05, 0.97)
+		var segs: int = 64
+		# Build solid ring strictly OUTSIDE r so the scope interior stays 100% crystal clear!
+		for i in range(segs):
+			var a0: float = (float(i) / float(segs)) * TAU
+			var a1: float = (float(i + 1) / float(segs)) * TAU
+			var d0 := Vector2(cos(a0), sin(a0))
+			var d1 := Vector2(cos(a1), sin(a1))
+			var quad := PackedVector2Array([
+				ctr + d0 * r,
+				ctr + d0 * r_out,
+				ctr + d1 * r_out,
+				ctr + d1 * r,
+			])
+			_scope_overlay.draw_colored_polygon(quad, mask_col)
+		_scope_overlay.draw_arc(ctr, r, 0.0, TAU, segs, Color(0.45, 0.90, 1.0, 0.88), 2.5)
+		_scope_overlay.draw_line(Vector2(ctr.x - r, ctr.y), Vector2(ctr.x + r, ctr.y), Color(0.92, 0.96, 1.0, 0.85), 1.3)
+		_scope_overlay.draw_line(Vector2(ctr.x, ctr.y - r), Vector2(ctr.x, ctr.y + r), Color(0.92, 0.96, 1.0, 0.85), 1.3)
+		# Crisp mil-dot range ticks
+		for t in [-0.66, -0.33, 0.33, 0.66]:
+			var off := r * float(t)
+			_scope_overlay.draw_line(Vector2(ctr.x + off, ctr.y - 6.0), Vector2(ctr.x + off, ctr.y + 6.0), Color(0.92, 0.96, 1.0, 0.72), 1.1)
+			_scope_overlay.draw_line(Vector2(ctr.x - 6.0, ctr.y + off), Vector2(ctr.x + 6.0, ctr.y + off), Color(0.92, 0.96, 1.0, 0.72), 1.1)
+		_scope_overlay.draw_circle(ctr, 2.8, Color(1.0, 0.30, 0.22, 0.95))
 	)
 	root.add_child(_scope_overlay)
 
@@ -379,18 +412,18 @@ func _build_hud() -> void:
 	_toast_lbl.add_theme_color_override("font_color", Color(0.98, 0.82, 0.34))
 	root.add_child(_toast_lbl)
 
-	# Sleek rounded 9-slot Hotbar just above bottom Zone Pill
+	# Two-slot hotbar at bottom-center, with a compact name label per slot.
 	var bar_card: PanelContainer = PanelContainer.new()
 	bar_card.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	bar_card.offset_left = -286
-	bar_card.offset_right = 286
-	bar_card.offset_top = -124
-	bar_card.offset_bottom = -58
-	bar_card.add_theme_stylebox_override("panel", UITheme.make_rounded_glass(Color(0.065, 0.08, 0.115, 0.82), Color(0.84, 0.90, 1.0, 0.20), 14, 10, 6))
+	bar_card.offset_left = -128
+	bar_card.offset_right = 128
+	bar_card.offset_top = -78
+	bar_card.offset_bottom = -16
+	bar_card.add_theme_stylebox_override("panel", UITheme.make_rounded_glass(Color(0.065, 0.08, 0.115, 0.84), Color(0.84, 0.90, 1.0, 0.22), 14, 10, 6))
 	root.add_child(bar_card)
 
 	var vb: VBoxContainer = VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 3)
+	vb.add_theme_constant_override("separation", 4)
 	bar_card.add_child(vb)
 
 	var top_info: HBoxContainer = HBoxContainer.new()
@@ -407,19 +440,19 @@ func _build_hud() -> void:
 	top_info.add_child(_ammo_lbl)
 
 	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 4)
+	row.add_theme_constant_override("separation", 8)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.add_child(row)
 
 	for i: int in range(MAX_SLOTS):
 		var pc: PanelContainer = PanelContainer.new()
-		pc.custom_minimum_size = Vector2(58, 30)
+		pc.custom_minimum_size = Vector2(96, 30)
 		pc.add_theme_stylebox_override("panel", UITheme.make_rounded_box(Color(1, 1, 1, 0.06), Color(1, 1, 1, 0.14), 8, 4, 2, 1))
 		var l: Label = Label.new()
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		l.clip_text = true
-		l.add_theme_font_size_override("font_size", 9)
+		l.add_theme_font_size_override("font_size", 10)
 		pc.add_child(l)
 		row.add_child(pc)
 		_slot_panels.append(pc)
@@ -441,15 +474,6 @@ func _clear_held_meshes() -> void:
 			_tp_model.get_parent().remove_child(_tp_model)
 		_tp_model.queue_free()
 	_tp_model = null
-
-
-func _apply_grip_to_node(node: Node3D, grip: Dictionary) -> void:
-	var g_pos: Vector3 = grip.get("grip_pos", Vector3.ZERO) as Vector3
-	var g_rot: Vector3 = grip.get("grip_rot", Vector3.ZERO) as Vector3
-	var g_scale: float = float(grip.get("grip_scale", 1.0))
-	node.position = g_pos
-	node.rotation_degrees = g_rot
-	node.scale = node.scale * g_scale
 
 
 func _equip_slot(idx: int) -> void:
@@ -481,10 +505,10 @@ func _equip_slot(idx: int) -> void:
 		# 1st-person viewmodel mesh with normalized grip
 		var m_fp: Node3D = ItemCatalogScript.load_mesh_instance(item_id)
 		if m_fp:
-			ItemCatalogScript.normalize_item_scale(m_fp, item_id)
+			var fp_bounds: AABB = ItemCatalogScript.normalize_item_scale(m_fp, item_id)
 			var fp_grip: Dictionary = ItemCatalogScript.get_grip_fp(item_id)
-			_apply_grip_to_node(m_fp, fp_grip)
 			_vm_pivot.add_child(m_fp)
+			ItemCatalogScript.apply_grip_transform(m_fp, item_id, fp_grip, fp_bounds, true)
 			_vm_model = m_fp
 
 		# 3rd-person attached mesh on Wrist.R (or Wrist.L for shields)
@@ -492,10 +516,13 @@ func _equip_slot(idx: int) -> void:
 		if is_instance_valid(target_attach):
 			var m_tp: Node3D = ItemCatalogScript.load_mesh_instance(item_id)
 			if m_tp:
-				ItemCatalogScript.normalize_item_scale(m_tp, item_id)
+				var tp_bounds: AABB = ItemCatalogScript.normalize_item_scale(m_tp, item_id)
 				var tp_grip: Dictionary = ItemCatalogScript.get_grip_tp(item_id)
-				_apply_grip_to_node(m_tp, tp_grip)
+				# Imported character rigs use a 100x armature scale. Parent first so
+				# the grip helper can cancel the wrist's inherited scale before applying
+				# the item's normalized world size; otherwise held items render huge.
 				target_attach.add_child(m_tp)
+				ItemCatalogScript.apply_grip_transform(m_tp, item_id, tp_grip, tp_bounds)
 				_tp_model = m_tp
 
 	_update_visibility()
@@ -520,7 +547,7 @@ func _refresh_hotbar_ui() -> void:
 			var nm: String = parts[parts.size() - 1] if parts.size() > 1 and parts[0] in ["Fire", "Snow", "Repair", "Ice", "Pump", "Police", "Tactical", "Assault", "Gasoline"] else parts[0]
 			if id == "gasoline_bomb":
 				nm = "Molotov"
-			_slot_labels[i].text = "%d %s" % [i + 1, nm.left(8)]
+			_slot_labels[i].text = "%d %s" % [i + 1, nm.left(6)]
 			_slot_labels[i].add_theme_color_override("font_color", Color.WHITE if active else Color(0.84, 0.88, 0.94))
 
 	var cur_id: String = hotbar[active_slot]
@@ -567,7 +594,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var ke: InputEventKey = event as InputEventKey
 		if ke.pressed and not ke.echo:
-			if ke.keycode >= KEY_1 and ke.keycode <= KEY_9:
+			if ke.keycode >= KEY_1 and ke.keycode <= KEY_2:
 				_equip_slot(ke.keycode - KEY_1)
 				get_viewport().set_input_as_handled()
 			elif ke.keycode == KEY_R:
@@ -584,6 +611,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif ke.keycode == KEY_E:
 				if _focused_item != null and is_instance_valid(_focused_item):
 					_pickup_world_item(_focused_item)
+					get_viewport().set_input_as_handled()
+				elif not _focused_wall_slot.is_empty() and hotbar[active_slot] != "":
+					_place_held_item_on_wall_slot(_focused_wall_slot)
 					get_viewport().set_input_as_handled()
 			elif ke.keycode == KEY_F:
 				if _near_bed and hotbar[active_slot] != "" and _car and _car.has_method("place_item_in_bed"):
@@ -605,34 +635,41 @@ func _unhandled_input(event: InputEvent) -> void:
 # --- World Interaction (Pickup / Truck Bed / Drop / Throw) ---
 
 func _pickup_world_item(item: Node) -> void:
+	if not is_instance_valid(item):
+		return
 	var id: String = String(item.get("item_id"))
 	var spec: Dictionary = ItemCatalogScript.get_item(id)
 	if spec.is_empty():
 		return
-	if item.get("is_in_bed") and _car and _car.has_method("remove_item_from_bed"):
-		_car.remove_item_from_bed(item, _world_parent)
 
 	if int(spec.get("cat", 0)) == ItemCatalogScript.Category.AMMO:
 		var atype: String = String(spec.get("ammo", "pistol"))
 		var grant: int = int(spec.get("grant", 12))
-		reserve_ammo[atype] = int(reserve_ammo.get(atype, 0)) + grant
-		_show_toast("+%d %s Ammo" % [grant, atype.to_upper()])
+		var current: int = int(reserve_ammo.get(atype, 0))
+		var added: int = mini(grant, MAX_RESERVE_AMMO_PER_TYPE - current)
+		if added <= 0:
+			_show_toast("%s ammo reserve is full" % atype.to_upper())
+			return
+		reserve_ammo[atype] = current + added
+		if item.get("is_in_bed") and _car and _car.has_method("remove_item_from_bed"):
+			_car.remove_item_from_bed(item, _world_parent)
+		_show_toast("+%d %s Ammo" % [added, atype.to_upper()])
 		item.queue_free()
 		_refresh_hotbar_ui()
 		return
 
-	# Place in active empty slot, or first empty slot, else swap with active slot
-	var target_slot: int = active_slot
-	if hotbar[active_slot] != "":
-		for i: int in range(MAX_SLOTS):
-			if hotbar[i] == "":
-				target_slot = i
-				break
-		if hotbar[target_slot] != "":
-			_drop_active_item(false, 1.8)
+	# Full inventories leave the world item untouched; never replace/drop an
+	# occupied slot as a side effect of picking something up.
+	var target_slot: int = _find_empty_hotbar_slot()
+	if target_slot < 0:
+		_show_toast("Inventory full (2/2) — press [G] to drop an item")
+		return
+	if item.get("is_in_bed") and _car and _car.has_method("remove_item_from_bed"):
+		_car.remove_item_from_bed(item, _world_parent)
 	hotbar[target_slot] = id
 	item.queue_free()
 	_equip_slot(target_slot)
+	_play_sfx("item_pickup", -5.0, randf_range(0.96, 1.06))
 	_show_toast("Picked up %s" % String(spec.get("name", id)))
 
 
@@ -731,6 +768,7 @@ func _trigger_primary_use() -> void:
 		_melee_raycast(id, action, 2.4)
 		_show_toast("Shield Bash!")
 	else:
+		_play_sfx("melee_swing", -6.0, randf_range(0.90, 1.12))
 		state = State.USING
 		_swing_t = 1.0
 		match action:
@@ -747,6 +785,7 @@ func _trigger_primary_use() -> void:
 				_swing_speed = 4.2
 
 		if action == "repair" and _car and _player.global_position.distance_to(_car.global_position) < 6.0:
+			_play_sfx("repair_wrench", -4.0, randf_range(0.94, 1.06))
 			var hp: float = float(_car.repair(18.0))
 			var hit_p: Vector3 = _car.global_position + Vector3(0.0, 1.1, 0.0)
 			_spawn_impact_sparks(hit_p, Color(1.0, 0.82, 0.32))
@@ -764,6 +803,7 @@ func _fire_weapon(id: String, spec: Dictionary) -> void:
 	state = State.USING
 	mag_ammo[id] = ammo_left - 1
 	_recoil_t = 1.0
+	_play_sfx("gunshot_rifle" if id == "rifle" else "gunshot_pistol", -2.5, randf_range(0.95, 1.06))
 	_muzzle_light.visible = true
 	_muzzle_flash_timer = 0.055
 
@@ -773,7 +813,10 @@ func _fire_weapon(id: String, spec: Dictionary) -> void:
 	if cam:
 		var pellets: int = int(spec.get("pellets", 1))
 		var range_m: float = float(spec.get("range", 140.0))
-		var spread: float = deg_to_rad(float(spec.get("spread", 0.5)))
+		var spread_deg: float = float(spec.get("spread", 0.5))
+		if id == "rifle":
+			spread_deg *= lerpf(1.85, 0.42, _ads_blend)
+		var spread: float = deg_to_rad(spread_deg)
 		var space: PhysicsDirectSpaceState3D = _player.get_world_3d().direct_space_state
 		last_hit_pos = cam.global_position - cam.global_transform.basis.z * range_m
 		for _p: int in range(pellets):
@@ -867,7 +910,14 @@ func _trigger_reload_or_rev() -> void:
 	_is_reloading = true
 	_reload_timer = 1.05
 	state = State.RELOADING
+	_play_sfx("reload_click", -4.5, randf_range(0.96, 1.05))
 	_show_toast("Reloading...")
+
+
+func _play_sfx(sfx_name: String, volume_db: float = 0.0, pitch: float = 1.0) -> void:
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio:
+		audio.play_sfx(sfx_name, volume_db, pitch)
 
 
 func _show_toast(msg: String) -> void:
@@ -878,10 +928,29 @@ func _show_toast(msg: String) -> void:
 	_toast_timer = 2.2
 
 
+func _place_held_item_on_wall_slot(slot: Dictionary) -> void:
+	var id: String = hotbar[active_slot]
+	if id == "" or slot.is_empty() or _world_parent == null:
+		return
+	var rack := _world_parent.get_node_or_null("HQGearRack")
+	if rack == null or not rack.has_method("place_item_on_slot"):
+		return
+	var placed: Node = rack.call("place_item_on_slot", int(slot["slot_idx"]), id, _world_parent) as Node
+	if placed != null:
+		var spec: Dictionary = ItemCatalogScript.get_item(id)
+		hotbar[active_slot] = ""
+		_equip_slot(active_slot)
+		_play_sfx("tailgate_clunk", -6.0, randf_range(0.96, 1.06))
+		_show_toast("Placed %s back on wall" % String(spec.get("name", id)))
+		_focused_wall_slot = {}
+		_refresh_hotbar_ui()
+
+
 func _update_interaction_scan() -> void:
 	if _focused_item and is_instance_valid(_focused_item) and _focused_item.has_method("set_highlighted"):
 		_focused_item.set_highlighted(false)
 	_focused_item = null
+	_focused_wall_slot = {}
 
 	var on_foot: bool = _is_player_on_foot()
 	_near_bed = on_foot and _car != null and _car.has_method("is_player_near_bed") and bool(_car.is_player_near_bed(_player.global_position))
@@ -897,6 +966,12 @@ func _update_interaction_scan() -> void:
 				if c and c.has_method("set_highlighted"):
 					_focused_item = c
 					c.set_highlighted(true)
+		if _focused_item == null and hotbar[active_slot] != "" and _world_parent != null:
+			var rack := _world_parent.get_node_or_null("HQGearRack")
+			if rack and rack.has_method("find_nearest_empty_wall_slot"):
+				var slot_v: Variant = rack.call("find_nearest_empty_wall_slot", _player.global_position, 2.4)
+				if slot_v is Dictionary and not (slot_v as Dictionary).is_empty():
+					_focused_wall_slot = slot_v as Dictionary
 
 	if _prompt_pill == null:
 		return
@@ -904,6 +979,11 @@ func _update_interaction_scan() -> void:
 		var fid: String = String(_focused_item.get("item_id"))
 		var fspec: Dictionary = ItemCatalogScript.get_item(fid)
 		_prompt_lbl.text = "[E] Pick up %s%s" % [String(fspec.get("name", fid)), " (In Truck Bed)" if _focused_item.get("is_in_bed") else ""]
+		_prompt_pill.visible = true
+	elif not _focused_wall_slot.is_empty() and hotbar[active_slot] != "":
+		var held_w: String = hotbar[active_slot]
+		var wspec: Dictionary = ItemCatalogScript.get_item(held_w)
+		_prompt_lbl.text = "[E] Place %s back on wall" % String(wspec.get("name", held_w))
 		_prompt_pill.visible = true
 	elif _near_bed:
 		var held: String = hotbar[active_slot]
@@ -1018,7 +1098,7 @@ func _process(delta: float) -> void:
 		_vm_model.visible = not scoped
 
 	var fp_cam: Camera3D = _player.get_node_or_null("CameraPivot/FirstPersonCamera") as Camera3D
-	if fp_cam and not _player.is_sprinting():
+	if fp_cam and (scoped or _ads_blend > 0.05 or not _player.is_sprinting()):
 		var want_fov: float = 24.0 if scoped else lerpf(75.0, 56.0, _ads_blend)
 		fp_cam.fov = lerpf(fp_cam.fov, want_fov, 1.0 - exp(-12.0 * delta))
 
@@ -1041,7 +1121,9 @@ func _process(delta: float) -> void:
 	if cat == ItemCatalogScript.Category.SHIELD:
 		base_pos = Vector3(0.38, -0.30, -0.55).lerp(Vector3(0.06, -0.20, -0.48), _block_blend)
 	elif cat == ItemCatalogScript.Category.FIREARM:
-		base_pos = Vector3(0.28, -0.24, -0.52).lerp(Vector3(0.0, -0.14, -0.42), _ads_blend)
+		# Keep the rifle in the lower-right shoulder pocket aiming forward (-Z),
+		# then bring it cleanly onto the eye axis during RMB scope aim.
+		base_pos = Vector3(0.28, -0.22, -0.50).lerp(Vector3(0.0, -0.10, -0.40), _ads_blend)
 	elif cat == ItemCatalogScript.Category.THROWABLE:
 		var windup: float = _throw_charge * 0.16 if _charging_throw else 0.0
 		base_pos = Vector3(0.30, -0.24, -0.52) + Vector3(0.05 * windup, windup, windup * 0.8)
@@ -1098,6 +1180,9 @@ func _process(delta: float) -> void:
 				_recoil_t,
 				_charging_throw
 			)
+		if anim and anim.has_method("set_held_item_animation"):
+			var has_hand_item: bool = cur_id != "" and cat >= ItemCatalogScript.Category.TOOL and cat <= ItemCatalogScript.Category.FIREARM
+			anim.set_held_item_animation(has_hand_item, cat == ItemCatalogScript.Category.FIREARM, _ads_blend > 0.55, _recoil_t > 0.20, spd > 0.5)
 
 
 func _update_throw_arc() -> void:

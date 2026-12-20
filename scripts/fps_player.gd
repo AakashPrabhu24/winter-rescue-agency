@@ -59,6 +59,7 @@ var _mouse_captured: bool = true
 
 var _animator: Node
 var _swat_head_mesh: MeshInstance3D
+var _fp_arms_hidden: bool = false
 var _stand_check_shape: CapsuleShape3D
 var _stand_check_query: PhysicsShapeQueryParameters3D
 var _name_tag: Node3D = null
@@ -70,6 +71,8 @@ var in_vehicle: String = ""
 var seat_idx: int = 0
 var rappelling: bool = false
 var rope_length: float = 0.0
+var _rappel_anchor: Vector3 = Vector3.ZERO
+var _rappel_anchor_velocity: Vector3 = Vector3.ZERO
 
 
 func _ready() -> void:
@@ -210,10 +213,16 @@ func _build_sprint_hud() -> void:
 	vbox.add_child(_stamina_bar)
 
 
+func set_fp_arms_hidden(hidden: bool) -> void:
+	_fp_arms_hidden = hidden
+	if visual_pivot:
+		visual_pivot.visible = _is_third_person or (not _fp_arms_hidden)
+
+
 func _apply_perspective() -> void:
 	fp_camera.current = not _is_third_person
 	tp_camera.current = _is_third_person
-	visual_pivot.visible = true
+	visual_pivot.visible = _is_third_person or (not _fp_arms_hidden)
 	if _swat_head_mesh:
 		_swat_head_mesh.visible = _is_third_person
 		_swat_head_mesh.cast_shadow = (
@@ -262,6 +271,9 @@ func restore_camera_state() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if rappelling:
+		_physics_process_rappel(delta)
+		return
 	var on_floor := is_on_floor()
 
 	if on_floor:
@@ -270,6 +282,8 @@ func _physics_process(delta: float) -> void:
 			var impact_speed := maxf(0.0, -_last_air_vy)
 			if impact_speed > 1.5:
 				_landing_dip = clampf((impact_speed - 1.0) * 0.012, 0.0, 0.08)
+				var audio := get_node_or_null("/root/AudioManager")
+				if audio: audio.play_sfx("land_snow", lerpf(-13.0, -3.5, clampf((impact_speed - 1.5) / 10.0, 0.0, 1.0)), randf_range(0.92, 1.08))
 			_last_air_vy = 0.0
 	else:
 		_coyote_timer = maxf(0.0, _coyote_timer - delta)
@@ -292,6 +306,8 @@ func _physics_process(delta: float) -> void:
 
 	if _jump_buffer_timer > 0.0 and _coyote_timer > 0.0 and not _is_crouching:
 		velocity.y = jump_velocity
+		var audio := get_node_or_null("/root/AudioManager")
+		if audio: audio.play_sfx("jump", -8.0, randf_range(0.94, 1.08))
 		_coyote_timer = 0.0
 		_jump_buffer_timer = 0.0
 		_landing_dip = 0.0
@@ -383,6 +399,9 @@ func _physics_process(delta: float) -> void:
 
 	# Subtle FP headbob & strafe roll
 	var horiz_speed := Vector2(velocity.x, velocity.z).length()
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio:
+		audio.set_walking(floor_after_move and horiz_speed > 0.35, clampf(horiz_speed / maxf(sprint_speed, 0.01), 0.0, 1.0))
 	if floor_after_move and horiz_speed > 0.25 and not _is_third_person:
 		var speed_ratio := clampf(horiz_speed / maxf(sprint_speed, 0.01), 0.0, 1.0)
 		var bob_freq := lerpf(7.5, 13.0, speed_ratio)
@@ -418,6 +437,87 @@ func _physics_process(delta: float) -> void:
 			walk_speed,
 			sprint_speed
 		)
+
+
+func set_rappel_tether(anchor: Vector3, length_m: float, anchor_velocity: Vector3) -> void:
+	_rappel_anchor = anchor
+	rope_length = maxf(0.5, length_m)
+	_rappel_anchor_velocity = anchor_velocity
+
+
+func set_rappel_mode(enabled: bool, anchor: Vector3, length_m: float, inherited_velocity: Vector3) -> void:
+	rappelling = enabled
+	if enabled:
+		_rappel_anchor = anchor
+		rope_length = maxf(0.5, length_m)
+		_rappel_anchor_velocity = inherited_velocity
+		velocity = inherited_velocity
+		_is_crouching = false
+		visible = true
+		set_physics_process(true)
+		set_process_unhandled_input(true)
+		if collision_shape:
+			collision_shape.disabled = false
+		fp_camera.current = false
+		tp_camera.current = false
+	else:
+		rope_length = 0.0
+		velocity = Vector3.ZERO
+		set_physics_process(false)
+		set_process_unhandled_input(false)
+		if collision_shape:
+			collision_shape.disabled = true
+
+
+func _physics_process_rappel(delta: float) -> void:
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio: audio.set_walking(false, 0.0)
+	var dt := minf(maxf(delta, 0.0), 0.05)
+	if dt <= 0.0:
+		return
+
+	# Move tangentially around the anchor while gravity supplies the pendulum swing.
+	# The CharacterBody capsule remains collision tested against the world.
+	var input_dir := Vector2.ZERO
+	if not _input_blocked:
+		# W/S reels the helicopter winch. Use A/D to pump lateral swing so the
+		# same input is not trying to move the rescuer and shorten the cable.
+		input_dir.x = float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A))
+	input_dir = input_dir.normalized()
+	var wish := transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)
+	wish.y = 0.0
+	if wish.length_squared() > 0.0001:
+		wish = wish.normalized()
+		velocity += wish * 7.5 * dt
+
+	velocity.y -= _gravity * dt
+	move_and_slide()
+
+	# Rope is attached to the rescue harness above the capsule origin.
+	var harness_offset := Vector3.UP * 1.18
+	var harness_pos := global_position + harness_offset
+	var from_anchor := harness_pos - _rappel_anchor
+	var dist := from_anchor.length()
+	if dist > rope_length and dist > 0.0001:
+		var rope_axis := from_anchor / dist
+		var constrained_pos: Vector3 = _rappel_anchor + rope_axis * rope_length - harness_offset
+		var correction: Vector3 = constrained_pos - global_position
+		# Resolve rope tension through CharacterBody collision instead of snapping
+		# through walls, floors, or the helicopter cabin.
+		if correction.length_squared() > 0.000001:
+			move_and_collide(correction)
+		var rel_velocity := velocity - _rappel_anchor_velocity
+		var outward_speed := rel_velocity.dot(rope_axis)
+		if outward_speed > 0.0:
+			velocity -= rope_axis * outward_speed
+		velocity = _rappel_anchor_velocity + (velocity - _rappel_anchor_velocity) * 0.985
+
+	var on_floor := is_on_floor()
+	var speed := Vector2(velocity.x, velocity.z).length()
+	_update_anim_state_name(on_floor, speed)
+	anim_state = _anim_state_name
+	if _animator:
+		_animator.update_locomotion(dt, velocity, on_floor, false, false, 0.0, camera_pivot.rotation.x, walk_speed, sprint_speed)
 
 
 func _can_stand_up() -> bool:

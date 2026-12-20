@@ -23,6 +23,8 @@ var _modifier: PlayerSkeletonModifier
 var _blend_position: Vector2 = Vector2.ZERO
 var _time_scale: float = 1.0
 var _is_first_person: bool = true
+var _weapon_pose_active: bool = false
+var _weapon_clip: StringName = &""
 
 
 func setup(fps_player: Node3D, character_model: Node3D) -> void:
@@ -97,6 +99,51 @@ func get_fp_arm_blend() -> float:
 	if _modifier:
 		return _modifier.fp_arm_blend
 	return 0.0
+
+
+func set_held_item_animation(enabled: bool, gun_pose: bool = false, aiming: bool = false, firing: bool = false, moving: bool = false) -> void:
+	# Swat.glb includes the authored gun and sword/tool poses. Use those clips so
+	# held items sit naturally in both camera modes and keep the stair view clear.
+	if _anim_player == null:
+		return
+	if _weapon_pose_active != enabled:
+		_weapon_pose_active = enabled
+		if _anim_tree:
+			_anim_tree.active = not enabled
+		if _modifier:
+			_modifier.set_first_person(false if enabled else _is_first_person)
+		if not enabled:
+			_weapon_clip = &""
+			return
+	if not enabled:
+		return
+	var clip_want := "Idle_Sword"
+	if gun_pose and aiming:
+		clip_want = "Idle_Gun_Pointing"
+	elif gun_pose and firing and moving:
+		clip_want = "Run_Shoot"
+	elif gun_pose and firing:
+		clip_want = "Idle_Gun_Shoot"
+	elif gun_pose and moving:
+		clip_want = "Run_Shoot"
+	elif gun_pose:
+		clip_want = "Idle_Gun"
+	elif moving:
+		clip_want = "Run"
+	var clip := _find_clip(clip_want)
+	if clip != &"" and clip != _weapon_clip:
+		_weapon_clip = clip
+		var animation := _anim_player.get_animation(clip)
+		if animation and not firing:
+			animation.loop_mode = Animation.LOOP_LINEAR
+		_anim_player.play(clip, 0.16)
+
+
+func _find_clip(want: String) -> StringName:
+	for clip_name in _anim_player.get_animation_list():
+		if want.to_lower() in String(clip_name).to_lower():
+			return StringName(clip_name)
+	return &""
 
 
 func update_locomotion(

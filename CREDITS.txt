@@ -16,3 +16,16 @@
 - `assets/fonts/display_serif.ttf` (Palatino Linotype Bold — system font copy for local development preview).
 - `assets/fonts/ui_condensed.ttf` (Bahnschrift — system font copy for local development preview).
   *(Note: For commercial redistribution, swap with open-license equivalents such as Cinzel / Barlow Condensed from Google Fonts.)*
+
+## Audio Assets (`assets/audio/`)
+- **Music (CC BY 4.0):**
+  - "The Snow Queen" (`menu_theme.mp3`), "Digital Lemonade" (`lobby_theme.mp3`), "Floating Cities" (`ingame_ost.mp3`), "Deliberate Thought" (`tutorial_theme.mp3`), "Chase" (`disaster_rush.mp3`)
+  - Kevin MacLeod (incompetech.com) — Licensed under Creative Commons: By Attribution 4.0 License (http://creativecommons.org/licenses/by/4.0/)
+- **UI & Gameplay SFX:**
+  - `ui_hover.mp3`, `ui_click.mp3`: Kenney UI Audio (`kenney.nl`, CC0 1.0)
+  - `footsteps_snow.mp3`: Free Sounds Library / Wikimedia Commons (CC BY 3.0)
+  - `car_engine_idle.mp3`, `car_accelerate.mp3`: domasx2 / OpenGameArt.org (CC0 1.0)
+  - `car_brake.mp3`: qubodup / OpenGameArt.org (CC BY 3.0)
+  - `car_get_in.mp3`: Huhu Uet / Wikimedia Commons (CC BY-SA 3.0)
+- **Supplemental Procedural SFX (WAV, generated locally for this project):**
+  - `heli_rotor_loop.wav`, `siren_loop.wav`, `wind_ambience.wav`, `jump.wav`, `land_snow.wav`, `gunshot_pistol.wav`, `gunshot_shotgun.wav`, `gunshot_rifle.wav`, `reload_click.wav`, `melee_swing.wav`, `item_pickup.wav`, `repair_wrench.wav`, `tailgate_clunk.wav`, `explosion_fire.wav`, `avalanche_rumble.wav`, `sos_dispatch.wav`, `mission_complete.wav`, `mission_fail.wav`

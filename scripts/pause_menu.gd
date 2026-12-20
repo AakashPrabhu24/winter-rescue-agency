@@ -22,6 +22,8 @@ var _sens_slider: HSlider
 var _sens_val_lbl: Label
 var _fs_check: CheckBox
 var _speed_opt: OptionButton
+var _gfx_buttons: Dictionary = {}
+var _gfx_desc_lbl: Label
 
 
 func _ready() -> void:
@@ -173,6 +175,8 @@ func _build_ui() -> void:
 func _show_subscreen(screen: SubScreen) -> void:
 	for k in _screens:
 		_screens[k].visible = (k == screen)
+	if screen == SubScreen.SETTINGS:
+		_refresh_graphics_buttons()
 
 
 func _make_root() -> VBoxContainer:
@@ -330,9 +334,31 @@ func _build_settings_pause() -> Control:
 	_vol_slider.max_value = 100.0
 	_vol_slider.value = clampf(db_to_linear(AudioServer.get_bus_volume_db(0)) * 100.0, 0.0, 100.0)
 	_vol_slider.value_changed.connect(func(v: float):
-		AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.001, v / 100.0)))
+		var audio := get_node_or_null("/root/AudioManager")
+		if audio: audio.set_master_volume(v / 100.0)
+		else: AudioServer.set_bus_volume_db(0, linear_to_db(maxf(0.001, v / 100.0)))
 	)
 	vb.add_child(_vol_slider)
+	var audio_manager := get_node_or_null("/root/AudioManager")
+	if audio_manager:
+		for setting in [{"label": "MUSIC VOLUME", "property": "music_volume", "method": "set_music_volume"}, {"label": "SOUND EFFECTS", "property": "sfx_volume", "method": "set_sfx_volume"}]:
+			var audio_label := Label.new()
+			audio_label.text = String(setting["label"])
+			audio_label.add_theme_font_size_override("font_size", 11)
+			audio_label.add_theme_color_override("font_color", RescueUITheme.ACCENT_TITLE)
+			vb.add_child(audio_label)
+			var audio_slider := HSlider.new()
+			audio_slider.min_value = 0.0
+			audio_slider.max_value = 100.0
+			audio_slider.value = float(audio_manager.get(String(setting["property"]))) * 100.0
+			var method_name := StringName(setting["method"])
+			audio_slider.value_changed.connect(func(v: float) -> void: audio_manager.call(method_name, v / 100.0))
+			vb.add_child(audio_slider)
+		var mute_audio := CheckBox.new()
+		mute_audio.text = "Mute All Audio"
+		mute_audio.button_pressed = bool(audio_manager.get("muted"))
+		mute_audio.toggled.connect(func(on: bool) -> void: audio_manager.set_muted(on))
+		vb.add_child(mute_audio)
 
 	# Mouse Sensitivity
 	var sr := HBoxContainer.new()
@@ -368,6 +394,34 @@ func _build_settings_pause() -> Control:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED)
 	)
 	vb.add_child(_fs_check)
+
+	# Render Distance / Graphics Quality Preset
+	var gfxl := Label.new()
+	gfxl.text = "RENDER DISTANCE & GRAPHICS"
+	gfxl.add_theme_font_size_override("font_size", 11)
+	gfxl.add_theme_color_override("font_color", RescueUITheme.ACCENT_TITLE)
+	vb.add_child(gfxl)
+
+	var gfx_row := HBoxContainer.new()
+	gfx_row.add_theme_constant_override("separation", 4)
+	_gfx_buttons.clear()
+	for g_entry in [["LOW", "low"], ["MEDIUM", "medium"], ["HIGH", "high"]]:
+		var gb := Button.new()
+		gb.text = g_entry[0]
+		gb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var gkey: String = g_entry[1]
+		gb.pressed.connect(func():
+			_select_graphics_preset(gkey)
+		)
+		gfx_row.add_child(gb)
+		_gfx_buttons[gkey] = gb
+	vb.add_child(gfx_row)
+
+	_gfx_desc_lbl = Label.new()
+	_gfx_desc_lbl.add_theme_font_size_override("font_size", 10)
+	_gfx_desc_lbl.add_theme_color_override("font_color", RescueUITheme.TEXT_MUTED)
+	vb.add_child(_gfx_desc_lbl)
+	_refresh_graphics_buttons()
 
 	# Day/Night controls (shown whenever a DayNightSystem is connected)
 	var dn_box := VBoxContainer.new()
@@ -416,6 +470,34 @@ func _build_settings_pause() -> Control:
 	, false, "join")
 	_add_glyph_btn(vb, "BACK", func(): _show_subscreen(SubScreen.MAIN), false, "back")
 	return vb
+
+
+func _select_graphics_preset(preset: String) -> void:
+	var chosen := preset
+	var gs := get_node_or_null("/root/GameState")
+	if gs and gs.has_method("save_graphics_preset"):
+		chosen = String(gs.call("save_graphics_preset", preset))
+	if is_inside_tree() and get_tree().current_scene and get_tree().current_scene.has_method("apply_graphics_preset"):
+		get_tree().current_scene.call("apply_graphics_preset", chosen)
+	_refresh_graphics_buttons()
+
+
+func _refresh_graphics_buttons() -> void:
+	var gs := get_node_or_null("/root/GameState")
+	var is_web := OS.has_feature("web")
+	var active := "low" if is_web else (String(gs.get("graphics_preset")) if gs else "medium")
+	var descs := {
+		"low": "LOW · 320m view · 65% scale · WebGL locked for 60 FPS" if is_web else "LOW · 320m view · 65% scale · Fast culling",
+		"medium": "MEDIUM · 560m view · 90% scale · Balanced alpine",
+		"high": "HIGH · 1200m view · 100% scale · Max render distance",
+	}
+	for k in _gfx_buttons.keys():
+		var btn := _gfx_buttons[k] as Button
+		if btn:
+			btn.disabled = is_web and String(k) != "low"
+			RescueUITheme.style_pill_button(btn, String(k) == active, RescueUITheme.ACCENT_PRIMARY)
+	if _gfx_desc_lbl:
+		_gfx_desc_lbl.text = String(descs.get(active, descs["medium"]))
 
 
 func _build_controls_pause() -> Control:

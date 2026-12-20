@@ -23,9 +23,13 @@ const TOWN_Y := 9.8
 
 var _pedestrians: Array[AmbientNPC] = []
 var _traffic_cars: Array[AITrafficCar] = []
+var _web_traffic_cars: Array[Dictionary] = []
 var _replaced_vehicles: int = 0
 var _player: Node3D
 var _day_night: DayNightSystem
+var _street_lights: Array[OmniLight3D] = []
+var _street_light_update_timer: float = 0.0
+var _traffic_lod_update_timer: float = 0.0
 @export var web_perf_mode: bool = false
 
 
@@ -38,7 +42,56 @@ func get_npc_count() -> int:
 
 
 func get_traffic_count() -> int:
-	return _traffic_cars.size()
+	return _traffic_cars.size() + _web_traffic_cars.size()
+
+
+func _process(delta: float) -> void:
+	_update_web_kinematic_traffic(delta)
+	_traffic_lod_update_timer += delta
+	if _traffic_lod_update_timer >= 0.5:
+		_traffic_lod_update_timer = 0.0
+		_update_traffic_simulation_lod()
+
+	if _street_lights.is_empty():
+		return
+	_street_light_update_timer += delta
+	if _street_light_update_timer < 0.5:
+		return
+	_street_light_update_timer = 0.0
+	var night: float = _day_night.get_night_factor() if is_instance_valid(_day_night) else 0.0
+	var player_pos: Vector3 = _player.global_position if is_instance_valid(_player) else Vector3.ZERO
+	var near: Array[Dictionary] = []
+	for lamp in _street_lights:
+		if not is_instance_valid(lamp):
+			continue
+		var d2: float = lamp.global_position.distance_squared_to(player_pos)
+		if d2 <= 110.0 * 110.0:
+			near.append({"light": lamp, "distance": d2})
+	near.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["distance"]) < float(b["distance"]))
+	var active_ids: Dictionary = {}
+	for i in range(mini(near.size(), 8)):
+		active_ids[(near[i]["light"] as OmniLight3D).get_instance_id()] = true
+	for lamp in _street_lights:
+		if not is_instance_valid(lamp):
+			continue
+		var active: bool = night > 0.08 and active_ids.has(lamp.get_instance_id())
+		if lamp.visible != active:
+			lamp.visible = active
+		if active:
+			lamp.light_energy = 2.2 * night
+
+
+func _update_traffic_simulation_lod() -> void:
+	if not is_instance_valid(_player):
+		return
+	var player_pos: Vector3 = _player.global_position
+	for car in _traffic_cars:
+		if not is_instance_valid(car):
+			continue
+		var d2: float = car.global_position.distance_squared_to(player_pos)
+		var was_active: bool = car.is_simulation_active()
+		var radius: float = 340.0 if was_active else 260.0
+		car.set_simulation_active(d2 < radius * radius)
 
 
 func apply_web_perf_mode(enabled: bool = true, world_root: Node = null) -> void:
@@ -66,22 +119,30 @@ func populate(player: Node3D, day_night: DayNightSystem, world_root: Node = null
 	_day_night = day_night
 
 	if world_root:
+		# The HQ access road has its own open apron; the imported highway
+		# snow-marker line crosses that frontage and reads as poles in front of HQ.
+		var hq_front_poles: Node = world_root.find_child("SnowPoles_Road_HQ_To_Highway", true, false)
+		if hq_front_poles:
+			_disable_node_recursive(hq_front_poles)
 		_fix_road_curb_barriers(world_root)
 		_remove_legacy_static_helicopters(world_root)
 		_remove_recon_drone(world_root)
+		await get_tree().process_frame
 		_replace_all_legacy_world_vehicles(world_root)
 		_build_road_bordering(world_root)
 		if _is_web_perf():
 			_apply_web_optimizations(world_root)
+		await get_tree().process_frame
 
 	_build_road_paths()
 	# HQ interior is now populated by HQOfficeLife in world_buildings.gd (avoid duplicate NPCs)
 	_spawn_town_sidewalk_pedestrians()
 	_spawn_building_and_diner_npcs()
+	await get_tree().process_frame
 	_spawn_dense_ai_traffic()
 
-	print("[WorldPopulation] Replaced %d legacy vehicles | %d ambient NPCs | %d physics AI traffic cars (web=%s)." % [
-		_replaced_vehicles, _pedestrians.size(), _traffic_cars.size(), str(_is_web_perf())
+	print("[WorldPopulation] Replaced %d legacy vehicles | %d ambient NPCs | %d AI traffic cars (web_kinematic=%s)." % [
+		_replaced_vehicles, _pedestrians.size(), get_traffic_count(), str(_is_web_perf())
 	])
 
 
@@ -247,11 +308,11 @@ func _build_detailed_hq_fence() -> void:
 
 		# Continuous concrete curb plinth per segment
 		var mid := (a + b) * 0.5
-		curb_xf.append(Transform3D(basis_r.scaled(Vector3(0.32, 0.28, length)), mid + Vector3(0.0, 0.14, 0.0)))
+		curb_xf.append(Transform3D(basis_r.scaled_local(Vector3(0.32, 0.28, length)), mid + Vector3(0.0, 0.14, 0.0)))
 
 		# 3 horizontal rails (bottom, mid, top)
 		for ry in [0.42, 1.18, 1.98]:
-			rail_xf.append(Transform3D(basis_r.scaled(Vector3(0.07, 0.06, length)), mid + Vector3(0.0, ry, 0.0)))
+			rail_xf.append(Transform3D(basis_r.scaled_local(Vector3(0.07, 0.06, length)), mid + Vector3(0.0, ry, 0.0)))
 
 		# Heavy steel posts every ~3.8m + beveled yellow/steel caps
 		var n_posts := maxi(2, int(ceil(length / 3.8)) + 1)
@@ -415,8 +476,8 @@ func _build_road_bordering(world_root: Node) -> void:
 			if clear:
 				var gy: float = _snap_y_short(Vector3(cx, TOWN_Y, cz))
 				var basis_r := Basis(Vector3.UP, PI * 0.5)
-				curb_xforms.append(Transform3D(basis_r.scaled(Vector3(seg_len - 0.35, 0.24, 0.34)), Vector3(cx, gy + 0.11, cz)))
-				snow_cap_xforms.append(Transform3D(basis_r.scaled(Vector3(seg_len - 0.5, 0.08, 0.30)), Vector3(cx, gy + 0.25, cz)))
+				curb_xforms.append(Transform3D(basis_r.scaled_local(Vector3(seg_len - 0.35, 0.24, 0.34)), Vector3(cx, gy + 0.11, cz)))
+				snow_cap_xforms.append(Transform3D(basis_r.scaled_local(Vector3(seg_len - 0.5, 0.08, 0.30)), Vector3(cx, gy + 0.25, cz)))
 				if int(round(cz / seg_len)) % 2 == 0:
 					pole_shaft_xforms.append(Transform3D(Basis.IDENTITY, Vector3(cx + out_sign * 0.32, gy + 0.72, cz)))
 					pole_band_xforms.append(Transform3D(Basis.IDENTITY, Vector3(cx + out_sign * 0.32, gy + 1.06, cz)))
@@ -472,14 +533,16 @@ func _build_road_bordering(world_root: Node) -> void:
 				var ctr_y: float = _snap_y(Vector3(mid2.x, 22.0, mid2.y))
 				if _pt_on_any_road(Vector3(mid2.x, ctr_y, mid2.y), other_cells, 6.0):
 					continue
-				# Skip HQ south gate / driveway opening
-				if mid2.x > -2.0 and mid2.x < 24.0 and mid2.y > -20.0 and mid2.y < 12.0:
+				# Skip HQ compound, frontage, and access road so no poles sit in front of the Agency
+				if mid2.distance_to(Vector2(15.0, -35.0)) < 125.0:
 					continue
 				for side in [-1.0, 1.0]:
 					var e2: Vector2 = mid2 + nrm2 * (6.2 * float(side))
 					var ey: float = _snap_y(Vector3(e2.x, ctr_y, e2.y))
-					# Skip if this shoulder merges into another road
+					# Skip if this shoulder merges into another road or sits in front of HQ
 					if _pt_on_any_road(Vector3(e2.x, ey, e2.y), other_cells, 6.0):
+						continue
+					if e2.distance_to(Vector2(15.0, -35.0)) < 125.0:
 						continue
 					# Alpine orange/black snow pole along every outer shoulder sample
 					pole_shaft_xforms.append(Transform3D(Basis.IDENTITY, Vector3(e2.x, ey + 0.72, e2.y)))
@@ -490,7 +553,7 @@ func _build_road_bordering(world_root: Node) -> void:
 					if ey - out_y > 1.4:
 						rail_post_xforms.append(Transform3D(basis_r, Vector3(e2.x, ey + 0.42, e2.y)))
 						var beam_len: float = minf(step_hwy * 0.96, slen / float(steps))
-						rail_beam_xforms.append(Transform3D(basis_r.scaled(Vector3(0.08, 0.24, beam_len)), Vector3(e2.x, ey + 0.68, e2.y)))
+						rail_beam_xforms.append(Transform3D(basis_r.scaled_local(Vector3(0.08, 0.24, beam_len)), Vector3(e2.x, ey + 0.68, e2.y)))
 
 	var curb_vis: float = 120.0 if is_web else 240.0
 	var pole_vis: float = 110.0 if is_web else 220.0
@@ -503,9 +566,94 @@ func _build_road_bordering(world_root: Node) -> void:
 	_add_border_mm(root, "CliffGuardrailPosts", _make_box_mesh(Vector3(0.11, 0.84, 0.11), rail_steel_mat), rail_post_xforms, rail_vis)
 	_add_border_mm(root, "CliffGuardrailBeams", _make_box_mesh(Vector3(1.0, 1.0, 1.0), rail_steel_mat), rail_beam_xforms, rail_vis)
 
-	print("[WorldPopulation] Built clean road bordering: %d curbs, %d snow poles, %d cliff rail segments." % [
-		curb_xforms.size(), pole_shaft_xforms.size(), rail_beam_xforms.size()
+	_build_town_streetlights(root)
+
+	print("[WorldPopulation] Built clean road bordering: %d curbs, %d snow poles, %d cliff rail segments and %d nearby streetlights." % [
+		curb_xforms.size(), pole_shaft_xforms.size(), rail_beam_xforms.size(), _street_lights.size()
 	])
+
+
+func _build_town_streetlights(parent: Node3D) -> void:
+	# Shared meshes keep street dressing cheap; only the eight lamps nearest the
+	# player create real light at night. Lamps sit on the outer sidewalk edges.
+	var pole_mat := StandardMaterial3D.new()
+	pole_mat.albedo_color = Color(0.12, 0.16, 0.20)
+	pole_mat.metallic = 0.58
+	pole_mat.roughness = 0.42
+	var shade_mat := StandardMaterial3D.new()
+	shade_mat.albedo_color = Color(0.16, 0.19, 0.22)
+	shade_mat.metallic = 0.48
+	shade_mat.roughness = 0.38
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.albedo_color = Color(0.88, 0.72, 0.48)
+	glow_mat.emission_enabled = true
+	glow_mat.emission = Color(1.0, 0.72, 0.38)
+	glow_mat.emission_energy_multiplier = 0.0
+	if is_instance_valid(_day_night):
+		_day_night.register_emissive_material(glow_mat, 0.0, 1.35)
+
+	var pole_xforms: Array[Transform3D] = []
+	var arm_xforms: Array[Transform3D] = []
+	var shade_xforms: Array[Transform3D] = []
+	var glow_xforms: Array[Transform3D] = []
+	var lamp_specs: Array[Dictionary] = []
+	var pole_mesh := BoxMesh.new()
+	pole_mesh.size = Vector3(0.16, 5.15, 0.16)
+	pole_mesh.material = pole_mat
+	var arm_mesh := BoxMesh.new()
+	arm_mesh.size = Vector3(1.0, 1.0, 1.0)
+	arm_mesh.material = pole_mat
+	var shade_mesh := BoxMesh.new()
+	shade_mesh.size = Vector3(1.0, 1.0, 1.0)
+	shade_mesh.material = shade_mat
+	var glow_mesh := BoxMesh.new()
+	glow_mesh.size = Vector3(1.0, 1.0, 1.0)
+	glow_mesh.material = glow_mat
+
+	for hz_v in H_STREETS:
+		var hz: float = float(hz_v)
+		for x in [110.0, 260.0, 410.0]:
+			var pos := Vector3(float(x), TOWN_Y, hz + 5.9)
+			pos.y = _snap_y_short(pos)
+			var toward := Vector3(0.0, 0.0, -1.0)
+			_add_streetlight_xforms(pos, toward, pole_xforms, arm_xforms, shade_xforms, glow_xforms, lamp_specs)
+	for vx_v in V_STREETS:
+		var vx: float = float(vx_v)
+		for z in [320.0, 450.0, 580.0]:
+			var pos := Vector3(vx + 5.9, TOWN_Y, float(z))
+			pos.y = _snap_y_short(pos)
+			var toward := Vector3(-1.0, 0.0, 0.0)
+			_add_streetlight_xforms(pos, toward, pole_xforms, arm_xforms, shade_xforms, glow_xforms, lamp_specs)
+
+	_add_border_mm(parent, "TownStreetlightPoles", pole_mesh, pole_xforms, 330.0)
+	_add_border_mm(parent, "TownStreetlightArms", arm_mesh, arm_xforms, 330.0)
+	_add_border_mm(parent, "TownStreetlightShades", shade_mesh, shade_xforms, 330.0)
+	_add_border_mm(parent, "TownStreetlightEmitters", glow_mesh, glow_xforms, 330.0)
+	for spec in lamp_specs:
+		var light := OmniLight3D.new()
+		light.name = "TownStreetlight"
+		light.position = spec["position"]
+		light.light_color = Color(1.0, 0.73, 0.43)
+		light.light_energy = 0.0
+		light.omni_range = 10.0
+		light.omni_attenuation = 1.5
+		light.shadow_enabled = false
+		light.visible = false
+		parent.add_child(light)
+		_street_lights.append(light)
+
+
+func _add_streetlight_xforms(pos: Vector3, toward: Vector3, poles: Array[Transform3D], arms: Array[Transform3D], shades: Array[Transform3D], emitters: Array[Transform3D], specs: Array[Dictionary]) -> void:
+	var yaw: float = atan2(-toward.x, toward.z)
+	poles.append(Transform3D(Basis.IDENTITY.scaled(Vector3(1.0, 1.0, 1.0)), pos + Vector3.UP * 2.575))
+	var arm_basis := Basis(Vector3.UP, yaw)
+	arm_basis = arm_basis.scaled_local(Vector3(1.35, 0.10, 0.10))
+	var arm_center: Vector3 = pos + Vector3.UP * 4.78 + toward * 0.64
+	arms.append(Transform3D(arm_basis, arm_center))
+	var lamp_center: Vector3 = pos + Vector3.UP * 4.65 + toward * 1.28
+	shades.append(Transform3D(Basis(Vector3.UP, yaw).scaled_local(Vector3(0.48, 0.16, 0.36)), lamp_center))
+	emitters.append(Transform3D(Basis(Vector3.UP, yaw).scaled_local(Vector3(0.28, 0.05, 0.22)), lamp_center - Vector3.UP * 0.105))
+	specs.append({"position": lamp_center})
 
 
 func _add_border_mm(parent: Node, nm: String, mesh: Mesh, xforms: Array[Transform3D], vis_end: float) -> void:
@@ -786,17 +934,28 @@ func _snap_y(pos: Vector3) -> float:
 
 
 func _densify_loop(corners: PackedVector3Array, step_m := 34.0) -> PackedVector3Array:
-	# Subdivide long straight road segments into smooth, terrain-snapped waypoints
+	# Catmull-Rom samples round the rectangular block corners instead of making
+	# traffic snap through right-angle turns. Keep the curve inside each block.
 	var out := PackedVector3Array()
 	var n := corners.size()
+	if n < 3:
+		return corners.duplicate()
 	for i in range(n):
-		var a := corners[i]
-		var b := corners[(i + 1) % n]
-		var dist := a.distance_to(b)
-		var steps := maxi(1, int(ceil(dist / step_m)))
+		var p0: Vector3 = corners[(i - 1 + n) % n]
+		var p1: Vector3 = corners[i]
+		var p2: Vector3 = corners[(i + 1) % n]
+		var p3: Vector3 = corners[(i + 2) % n]
+		var steps := maxi(2, int(ceil(p1.distance_to(p2) / step_m)))
 		for s in range(steps):
-			var u := float(s) / float(steps)
-			var p := a.lerp(b, u)
+			var t: float = float(s) / float(steps)
+			var t2: float = t * t
+			var t3: float = t2 * t
+			var p: Vector3 = 0.5 * (
+				(2.0 * p1)
+				+ (-p0 + p2) * t
+				+ (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2
+				+ (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3
+			)
 			p.y = _snap_y(Vector3(p.x, TOWN_Y, p.z))
 			out.append(p)
 	return out
@@ -854,7 +1013,7 @@ func _get_traffic_loops() -> Array:
 	]
 	var dense := []
 	for rl in raw_loops:
-		dense.append(_densify_loop(rl, 34.0))
+		dense.append(_densify_loop(rl, 10.0))
 	return dense
 
 
@@ -1034,7 +1193,9 @@ func _make_walker(start_pos: Vector3, wps: PackedVector3Array, spd: float, model
 
 func _spawn_dense_ai_traffic() -> void:
 	# Desktop: 28 real physics-based VehicleBody3D cars across 6 distinct road loops.
-	# WebGL: capped to 8 cars ([2, 2, 1, 1, 1, 1]) for smooth browser FPS.
+	# WebGL: 8 lightweight kinematic Node3D cars (zero VehicleBody3D physics overhead!),
+	#        moving smoothly along the road loop splines with visual wheel spin & 1 short
+	#        forward raycast checked every 0.25s.
 	var loops := _get_traffic_loops()
 	var is_web: bool = _is_web_perf()
 	var counts: Array = [2, 2, 1, 1, 1, 1] if is_web else [6, 6, 4, 4, 4, 4]
@@ -1065,15 +1226,97 @@ func _spawn_dense_ai_traffic() -> void:
 			if not found_clear:
 				continue
 			used_spawns.append(wps[chosen_i])
-			var car := AITrafficCar.new()
-			car.name = "TrafficPhysCar_%d" % global_idx
 			var vkey: String = variants[global_idx % variants.size()]
 			var speed := 9.2 + float(global_idx % 4) * 1.4
-			add_child(car)
-			car.setup(vkey, wps, chosen_i, speed, _day_night, _player)
-			_traffic_cars.append(car)
+			if is_web:
+				var rig := CarPackFactory.build_car_rig(vkey, true)
+				if rig.is_empty():
+					continue
+				var holder := Node3D.new()
+				holder.name = "TrafficKinematicCar_%d" % global_idx
+				var vis: Node3D = rig["root"]
+				for mi in vis.find_children("*", "MeshInstance3D", true, false):
+					(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				holder.add_child(vis)
+				holder.position = wps[chosen_i]
+				var next_p: Vector3 = wps[(chosen_i + 1) % wps.size()]
+				var init_dir := next_p - wps[chosen_i]
+				if init_dir.length_squared() > 0.01:
+					holder.rotation.y = atan2(-init_dir.x, -init_dir.z)
+				add_child(holder)
+				var wheel_nodes: Array[Node3D] = []
+				for wn in vis.find_children("*", "Node3D", true, false):
+					var wnl := String(wn.name).to_lower()
+					if "wheel" in wnl or "tire" in wnl or "tyre" in wnl:
+						wheel_nodes.append(wn as Node3D)
+				_web_traffic_cars.append({
+					"node": holder,
+					"wps": wps,
+					"idx": (chosen_i + 1) % wps.size(),
+					"speed": speed,
+					"wheels": wheel_nodes,
+					"ray_timer": randf_range(0.0, 0.25),
+					"blocked": false,
+				})
+			else:
+				var car := AITrafficCar.new()
+				car.name = "TrafficPhysCar_%d" % global_idx
+				add_child(car)
+				car.setup(vkey, wps, chosen_i, speed, _day_night, _player)
+				_traffic_cars.append(car)
 			global_idx += 1
 
 	for car in _traffic_cars:
 		car.pedestrian_refs = _pedestrians
 		car.traffic_refs = _traffic_cars
+
+
+func _update_web_kinematic_traffic(delta: float) -> void:
+	if _web_traffic_cars.is_empty():
+		return
+	var space := get_world_3d().direct_space_state if get_world_3d() else null
+	for entry in _web_traffic_cars:
+		var node := entry.get("node") as Node3D
+		if not is_instance_valid(node):
+			continue
+		var wps: PackedVector3Array = entry["wps"]
+		if wps.is_empty():
+			continue
+		# 1 short forward raycast checked every 0.25s
+		entry["ray_timer"] = float(entry["ray_timer"]) - delta
+		if float(entry["ray_timer"]) <= 0.0:
+			entry["ray_timer"] = 0.25
+			var is_blocked := false
+			if space:
+				var fwd := -node.global_transform.basis.z.normalized()
+				var from_p := node.global_position + Vector3.UP * 0.9 + fwd * 2.2
+				var to_p := from_p + fwd * 6.5
+				var q := PhysicsRayQueryParameters3D.create(from_p, to_p)
+				q.collision_mask = 3
+				var hit := space.intersect_ray(q)
+				if hit.has("position"):
+					is_blocked = true
+			entry["blocked"] = is_blocked
+		if bool(entry["blocked"]):
+			continue
+		var idx: int = int(entry["idx"])
+		var target: Vector3 = wps[idx]
+		var diff := target - node.position
+		var dist := diff.length()
+		if dist < 2.2:
+			idx = (idx + 1) % wps.size()
+			entry["idx"] = idx
+			target = wps[idx]
+			diff = target - node.position
+			dist = diff.length()
+		if dist > 0.01:
+			var dir := diff / dist
+			var spd := float(entry["speed"])
+			node.position += dir * minf(dist, spd * delta)
+			var target_yaw := atan2(-dir.x, -dir.z)
+			node.rotation.y = lerp_angle(node.rotation.y, target_yaw, clampf(delta * 5.0, 0.0, 1.0))
+			var wheels: Array = entry["wheels"]
+			var spin := spd * delta * 2.8
+			for w in wheels:
+				if is_instance_valid(w):
+					(w as Node3D).rotate_x(-spin)

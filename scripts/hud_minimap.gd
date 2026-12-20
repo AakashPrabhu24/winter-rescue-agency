@@ -45,6 +45,18 @@ var _view_center_xz: Vector2 = Vector2.ZERO
 var _pulse_time: float = 0.0
 var _tex_size: Vector2 = Vector2(1024.0, 1024.0)
 var _remote_players: Dictionary = {}
+var _ai_route_points: Array[Vector3] = []
+var _ai_route_mode: String = "car"
+
+
+func set_ai_route(points: Array, mode: String = "car") -> void:
+	_ai_route_points.clear()
+	for p in points:
+		if p is Vector3:
+			_ai_route_points.append(p as Vector3)
+	_ai_route_mode = mode.to_lower()
+	if _blip_layer != null:
+		_blip_layer.queue_redraw()
 
 
 func set_remote_players(peers: Dictionary) -> void:
@@ -246,8 +258,8 @@ func _get_active_objective_pos_safe() -> Dictionary:
 		var obj_v: Variant = _mission_mgr.call("get_active_objective_pos")
 		if obj_v is Vector3:
 			var obj_pos := obj_v as Vector3
-			if obj_pos != Vector3.ZERO:
-				return {"active": true, "pos": obj_pos}
+			return {"active": obj_pos != Vector3.ZERO, "pos": obj_pos}
+		return {"active": false, "pos": Vector3.ZERO}
 	var m_active: Variant = _mission_mgr.get("mission_active")
 	if bool(m_active):
 		var vpos_v: Variant = _mission_mgr.get("active_victim_pos")
@@ -260,6 +272,18 @@ func _draw_blips() -> void:
 	var focus: Node3D = _get_focus_node()
 	if focus == null or _blip_layer == null:
 		return
+
+	# AI-planned optimal emergency route polyline (Bedrock LLM / local graph)
+	if _ai_route_points.size() >= 2:
+		var rcol := Color(1.0, 0.80, 0.22, 0.92) if _ai_route_mode == "heli" else Color(0.24, 0.94, 0.98, 0.90)
+		for i in range(_ai_route_points.size() - 1):
+			var p0 := _world_to_map(_ai_route_points[i])
+			var p1 := _world_to_map(_ai_route_points[i + 1])
+			_blip_layer.draw_line(p0, p1, Color(0.03, 0.04, 0.08, 0.85), 4.6)
+			_blip_layer.draw_line(p0, p1, rcol, 2.5)
+		for i in range(1, _ai_route_points.size() - 1):
+			var wp := _world_to_map(_ai_route_points[i])
+			_blip_layer.draw_circle(wp, 3.0, rcol)
 
 	# HQ icon (purple badge with crisp white H)
 	_draw_hq_marker(_world_to_map(HQ_WORLD_POS))

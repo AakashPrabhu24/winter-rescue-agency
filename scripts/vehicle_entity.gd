@@ -196,6 +196,10 @@ func enter_vehicle(player: CharacterBody3D) -> void:
 	if tp_cam: tp_cam.current = false
 
 	# Disable player physics & collider while keeping character VISIBLE during entry animation!
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio:
+		audio.set_walking(false, 0.0)
+		audio.play_sfx("car_get_in", -3.5, randf_range(0.96, 1.04))
 	player.velocity = Vector3.ZERO
 	player.visible = true
 	player.set_physics_process(false)
@@ -264,16 +268,20 @@ func exit_vehicle() -> void:
 	is_active = false
 	is_transitioning = true
 	var player := _player_ref
+	var was_rappelling: bool = bool(player.get("rappelling"))
 	var start_cam := cockpit_camera if use_cockpit_cam else chase_camera
 	var start_cam_xf := start_cam.global_transform if start_cam else physics_body.global_transform.translated(Vector3(0, 2.6, 6.0))
 	deactivate_cameras()
 	_trans_cam.global_transform = start_cam_xf
 	_trans_cam.current = true
 	interaction_prompt_changed.emit(vehicle_display_name, "Getting out...", true)
+	var audio := get_node_or_null("/root/AudioManager")
+	if audio:
+		audio.play_sfx("car_get_in", -5.0, randf_range(0.90, 0.98))
 
 	# Unparent back into world scene while animating outward to a raycast-checked safe spot
 	var seat_world := player.global_position
-	var safe_pos := _compute_safe_exit_position()
+	var safe_pos := player.global_position if was_rappelling else _compute_safe_exit_position()
 	var restore_parent := _player_orig_parent if is_instance_valid(_player_orig_parent) else physics_body.get_parent()
 	if player.get_parent() != restore_parent:
 		player.get_parent().remove_child(player)
@@ -287,7 +295,8 @@ func exit_vehicle() -> void:
 	var end_cam_xf := Transform3D(Basis(Vector3.UP, physics_body.global_rotation.y), safe_pos + Vector3.UP * 1.65)
 
 	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(player, "global_position", safe_pos, 0.45)
+	if not was_rappelling:
+		tw.tween_property(player, "global_position", safe_pos, 0.45)
 	if visual:
 		tw.tween_property(visual, "scale", Vector3.ONE, 0.38)
 	tw.tween_property(_trans_cam, "global_transform", end_cam_xf, 0.45)
@@ -297,7 +306,14 @@ func exit_vehicle() -> void:
 		is_transitioning = false
 		return
 
-	player.velocity = Vector3.ZERO
+	if was_rappelling:
+		player.set("rappelling", false)
+		player.set("rope_length", 0.0)
+		var heli_velocity: Variant = physics_body.get("linear_velocity")
+		if heli_velocity is Vector3:
+			player.velocity = heli_velocity
+	else:
+		player.velocity = Vector3.ZERO
 	player.visible = true
 	var pcol := player.get_node_or_null("CollisionShape3D") as CollisionShape3D
 	if pcol:

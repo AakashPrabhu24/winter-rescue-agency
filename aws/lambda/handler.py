@@ -12,6 +12,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from decimal import Decimal
 import json
+import math
 import os
 import random
 import re
@@ -25,6 +26,25 @@ from botocore.exceptions import ClientError
 CONNECTIONS_TABLE_NAME = os.environ.get("CONNECTIONS_TABLE", "RescueAgencyConnections")
 ROOMS_TABLE_NAME = os.environ.get("ROOMS_TABLE", "RescueAgencyRooms")
 LEADERBOARD_TABLE_NAME = os.environ.get("LEADERBOARD_TABLE", "RescueAgencyLeaderboard")
+BEDROCK_MODEL_ID = os.environ.get("BEDROCK_MODEL_ID", "amazon.nova-lite-v1:0")
+
+# Alpine emergency map nodes (Godot Y-up world coordinates) supplied to Amazon Bedrock LLM
+ALPINE_MAP_NODES: list[dict] = [
+    {"id": "HQ_BASE", "name": "HQ Rescue Base", "x": 15.0, "y": 31.5, "z": -24.0, "road": True},
+    {"id": "HQ_HELIPAD", "name": "HQ Helipad", "x": 12.5, "y": 36.5, "z": -70.0, "road": True},
+    {"id": "POWER_PLANT", "name": "Power Plant Factory", "x": 395.0, "y": 26.5, "z": 10.0, "road": True},
+    {"id": "TOWN_VALLEY", "name": "Valley Neighbourhood", "x": 160.0, "y": 13.5, "z": 421.0, "road": True},
+    {"id": "NORTH_HQ_BRIDGE", "name": "North HQ Bridge", "x": -226.0, "y": 22.65, "z": 211.2, "road": True},
+    {"id": "RIVER_SURFACE", "name": "North Bridge River", "x": -226.0, "y": 1.75, "z": 218.5, "road": False},
+    {"id": "LOWER_WATERFALL", "name": "Lower Waterfall", "x": -445.0, "y": 32.0, "z": -155.0, "road": True},
+    {"id": "HIGHWAY_PASS", "name": "Mountain Highway Pass", "x": 795.0, "y": 194.0, "z": -790.0, "road": True},
+    {"id": "PINE_VALLEY", "name": "Pine Valley", "x": 215.0, "y": 16.0, "z": -305.0, "road": True},
+    {"id": "NORTH_RIDGE", "name": "North Ridge", "x": -320.0, "y": 68.0, "z": -520.0, "road": True},
+    {"id": "FROZEN_LAKE", "name": "Frozen Lake", "x": -520.0, "y": 18.0, "z": 340.0, "road": True},
+    {"id": "EAST_PASS", "name": "East Pass", "x": 520.0, "y": 72.0, "z": 380.0, "road": True},
+]
+
+_bedrock_client = None
 
 ROOM_TTL_SECONDS = 6 * 3600
 CONN_TTL_SECONDS = 24 * 3600
@@ -64,6 +84,8 @@ def _to_ddb(value):
     if isinstance(value, bool):
         return value
     if isinstance(value, float):
+        if not math.isfinite(value):
+            return Decimal("0")
         return Decimal(str(value))
     if isinstance(value, dict):
         return {str(k): _to_ddb(v) for k, v in value.items()}
@@ -107,7 +129,8 @@ def _post_to_connection(apigw, connections_table, conn_id: str, payload: dict) -
             except ClientError:
                 pass
             return False
-        raise
+        print(f"[WS] post_to_connection error for {conn_id}: {err.get('Code')} ({status}): {err.get('Message')}")
+        return False
 
 
 def _send_error(apigw, connections_table, conn_id: str, code: str, message: str) -> None:
@@ -141,13 +164,19 @@ def _broadcast_room(
     room_code: str,
     payload: dict,
     exclude_conn_id: str | None = None,
+    ensure_conn_id: str | None = None,
 ) -> None:
     conns = _query_room_connections(connections_table, room_code)
+    sent_ids: set[str] = set()
     for item in conns:
         cid = item.get("connectionId")
-        if not cid or cid == exclude_conn_id:
+        if not cid or cid == exclude_conn_id or cid in sent_ids:
             continue
+        sent_ids.add(cid)
         _post_to_connection(apigw, connections_table, cid, payload)
+    # DynamoDB GSI RoomCodeIndex is eventually consistent; guarantee caller delivery.
+    if ensure_conn_id and ensure_conn_id != exclude_conn_id and ensure_conn_id not in sent_ids:
+        _post_to_connection(apigw, connections_table, ensure_conn_id, payload)
 
 
 def _get_bound_connection(connections_table, conn_id: str) -> tuple[str, str] | None:
@@ -263,6 +292,10 @@ def _handle_disconnect(apigw, connections_table, rooms_table, conn_id: str) -> d
 
 
 def _handle_create_room(apigw, connections_table, rooms_table, conn_id: str, body: dict) -> dict:
+    # Clean up any prior room binding on this same connection before creating a new room
+    if _get_bound_connection(connections_table, conn_id) is not None:
+        _handle_disconnect(apigw, connections_table, rooms_table, conn_id)
+
     preferred = str(body.get("room_code", "")).strip().upper()
     player_name = _sanitize_name(body.get("player_name"))
     player_id = uuid.uuid4().hex[:8]
@@ -327,6 +360,10 @@ def _handle_create_room(apigw, connections_table, rooms_table, conn_id: str, bod
 
 
 def _handle_join_room(apigw, connections_table, rooms_table, conn_id: str, body: dict) -> dict:
+    # Clean up any prior room binding on this same connection before joining another room
+    if _get_bound_connection(connections_table, conn_id) is not None:
+        _handle_disconnect(apigw, connections_table, rooms_table, conn_id)
+
     room_code = str(body.get("room_code", "")).strip().upper()
     if not ROOM_CODE_RE.match(room_code):
         _send_error(apigw, connections_table, conn_id, "ROOM_NOT_FOUND", "Invalid 4-letter room code.")
@@ -511,6 +548,7 @@ def _handle_claim_role(
             "room_code": room_code,
             "players": updated_players,
         },
+        ensure_conn_id=conn_id,
     )
     return {"statusCode": 200}
 
@@ -577,6 +615,7 @@ def _handle_start_game(
             "players": started_players,
             "settings": settings,
         },
+        ensure_conn_id=conn_id,
     )
     return {"statusCode": 200}
 
@@ -610,6 +649,7 @@ def _handle_mission_complete(
     apigw,
     connections_table,
     leaderboard_table,
+    conn_id: str,
     room_code: str,
     player_id: str,
     body: dict,
@@ -651,7 +691,174 @@ def _handle_mission_complete(
     payload["completed_at"] = completed_at
     payload["leaderboard_saved"] = True
 
-    _broadcast_room(apigw, connections_table, room_code, payload)
+    _broadcast_room(apigw, connections_table, room_code, payload, ensure_conn_id=conn_id)
+    return {"statusCode": 200}
+
+
+def _get_bedrock_client():
+    global _bedrock_client
+    if _bedrock_client is None:
+        _bedrock_client = boto3.client("bedrock-runtime")
+    return _bedrock_client
+
+
+def _safe_vec3(raw, fallback: list[float]) -> list[float]:
+    if isinstance(raw, (list, tuple)) and len(raw) >= 3:
+        try:
+            return [round(float(raw[0]), 2), round(float(raw[1]), 2), round(float(raw[2]), 2)]
+        except (TypeError, ValueError):
+            pass
+    return list(fallback)
+
+
+def _polyline_distance(points: list[dict]) -> float:
+    total = 0.0
+    for i in range(1, len(points)):
+        a, b = points[i - 1], points[i]
+        dx = float(b["x"]) - float(a["x"])
+        dy = float(b["y"]) - float(a["y"])
+        dz = float(b["z"]) - float(a["z"])
+        total += (dx * dx + dy * dy + dz * dz) ** 0.5
+    return total
+
+
+def _build_fallback_route(mode: str, start: list[float], target: list[float], event_type: str, sector: str) -> dict:
+    start_pt = {"name": "Start", "x": start[0], "y": start[1], "z": start[2]}
+    end_pt = {"name": sector or "Emergency Site", "x": target[0], "y": target[1], "z": target[2]}
+    waypoints = [start_pt]
+
+    if mode == "heli":
+        cruise_y = max(start[1], target[1]) + 42.0
+        waypoints.append({"name": "Climb Corridor", "x": round(start[0] + (target[0] - start[0]) * 0.15, 2), "y": round(cruise_y, 2), "z": round(start[2] + (target[2] - start[2]) * 0.15, 2)})
+        waypoints.append({"name": "High Ridge Approach", "x": round(start[0] + (target[0] - start[0]) * 0.82, 2), "y": round(cruise_y, 2), "z": round(start[2] + (target[2] - start[2]) * 0.82, 2)})
+        reason = f"Direct high-altitude aerial corridor clearing terrain for {event_type.replace('_', ' ').title()}."
+        speed_mps = 38.0
+    else:
+        # Pick up to 2 intermediate road hubs nearest the start->target segment
+        mid_x = (start[0] + target[0]) * 0.5
+        mid_z = (start[2] + target[2]) * 0.5
+        candidates = [n for n in ALPINE_MAP_NODES if n["road"]]
+        candidates.sort(key=lambda n: (n["x"] - mid_x) ** 2 + (n["z"] - mid_z) ** 2)
+        chosen = candidates[0] if candidates else None
+        if chosen and ((chosen["x"] - start[0]) ** 2 + (chosen["z"] - start[2]) ** 2) > 900.0 and ((chosen["x"] - target[0]) ** 2 + (chosen["z"] - target[2]) ** 2) > 900.0:
+            waypoints.append({"name": chosen["name"], "x": chosen["x"], "y": chosen["y"], "z": chosen["z"]})
+        reason = f"Road-network dispatch route to {sector or 'sector'} minimizing off-road terrain risk."
+        speed_mps = 22.0
+
+    waypoints.append(end_pt)
+    dist_m = round(_polyline_distance(waypoints), 1)
+    eta_sec = max(8, int(round(dist_m / speed_mps)))
+    return {
+        "mode": mode,
+        "event_type": event_type,
+        "source": "fallback",
+        "model_id": "local-graph-fallback",
+        "distance_m": dist_m,
+        "eta_sec": eta_sec,
+        "risk_level": "HIGH" if event_type == "BRIDGE_RESCUE" else "MEDIUM",
+        "recommended_mode_reason": reason,
+        "waypoints": waypoints,
+    }
+
+
+def _extract_json_object(text: str) -> dict | None:
+    text = text.strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+    start = text.find("{")
+    end = text.rfind("}")
+    if start == -1 or end == -1 or end <= start:
+        return None
+    try:
+        parsed = json.loads(text[start : end + 1])
+        return parsed if isinstance(parsed, dict) else None
+    except json.JSONDecodeError:
+        return None
+
+
+def _handle_plan_route(apigw, connections_table, conn_id: str, room_code: str, player_id: str, body: dict) -> dict:
+    mode = str(body.get("mode", "car")).strip().lower()
+    if mode not in ("car", "heli"):
+        mode = "car"
+    event_type = str(body.get("event_type", "AVALANCHE_RESCUE")).strip().upper()
+    sector = str(body.get("sector", "Mountain Sector")).strip()[:64]
+    title = str(body.get("title", "Emergency Rescue")).strip()[:80]
+    modifiers = body.get("modifiers", [])
+    if not isinstance(modifiers, list):
+        modifiers = []
+    start = _safe_vec3(body.get("start_pos"), [15.0, 31.5, -24.0])
+    target = _safe_vec3(body.get("target_pos"), [-165.0, 24.5, 224.0])
+
+    prompt = (
+        "You are an emergency alpine dispatch routing AI for a 3D mountain rescue game.\n"
+        f"Event: {event_type} ({title}) in sector {sector}.\n"
+        f"Vehicle mode: {mode} ('car' = follow alpine roads, 'heli' = safe terrain-clearing flight corridor).\n"
+        f"Weather/modifiers: {', '.join(str(m) for m in modifiers) if modifiers else 'clear alpine wind'}.\n"
+        f"Start XYZ (meters, Y-up): {start}\n"
+        f"Target XYZ (meters, Y-up): {target}\n"
+        f"Known alpine road/air landmarks: {json.dumps(ALPINE_MAP_NODES)}\n"
+        "Generate the optimal route from Start to Target.\n"
+        "Rules:\n"
+        "- For mode='car', route through nearby road=true landmarks and stay near road elevation.\n"
+        "- For mode='heli', climb safely above max(start.y, target.y) + 35m and descend over Target.\n"
+        "- Return ONLY valid JSON (no markdown) with this exact schema:\n"
+        '{"mode":"car|heli","eta_sec":60,"distance_m":420,"risk_level":"LOW|MEDIUM|HIGH|CRITICAL",'
+        '"recommended_mode_reason":"one concise tactical sentence",'
+        '"waypoints":[{"name":"string","x":0.0,"y":0.0,"z":0.0}]}'
+    )
+
+    route_result = None
+    try:
+        client = _get_bedrock_client()
+        resp = client.converse(
+            modelId=BEDROCK_MODEL_ID,
+            messages=[{"role": "user", "content": [{"text": prompt}]}],
+            inferenceConfig={"maxTokens": 450, "temperature": 0.2},
+        )
+        content_blocks = resp.get("output", {}).get("message", {}).get("content", [])
+        raw_text = "".join(b.get("text", "") for b in content_blocks if isinstance(b, dict))
+        parsed = _extract_json_object(raw_text)
+        if parsed and isinstance(parsed.get("waypoints"), list) and len(parsed["waypoints"]) >= 2:
+            cleaned_wps: list[dict] = []
+            for wp in parsed["waypoints"][:12]:
+                if not isinstance(wp, dict):
+                    continue
+                cleaned_wps.append({
+                    "name": str(wp.get("name", "Waypoint"))[:48],
+                    "x": round(max(-1024.0, min(1024.0, float(wp.get("x", 0.0)))), 2),
+                    "y": round(max(0.0, min(420.0, float(wp.get("y", 30.0)))), 2),
+                    "z": round(max(-1024.0, min(1024.0, float(wp.get("z", 0.0)))), 2),
+                })
+            if len(cleaned_wps) >= 2:
+                # Anchor endpoints tightly to real game world coordinates
+                cleaned_wps[0]["x"], cleaned_wps[0]["y"], cleaned_wps[0]["z"] = start[0], start[1], start[2]
+                cleaned_wps[-1]["x"], cleaned_wps[-1]["y"], cleaned_wps[-1]["z"] = target[0], target[1], target[2]
+                dist_m = round(_polyline_distance(cleaned_wps), 1)
+                route_result = {
+                    "mode": mode,
+                    "event_type": event_type,
+                    "source": "bedrock",
+                    "model_id": BEDROCK_MODEL_ID,
+                    "distance_m": dist_m,
+                    "eta_sec": max(5, int(parsed.get("eta_sec", max(8, int(dist_m / (38.0 if mode == "heli" else 22.0)))))),
+                    "risk_level": str(parsed.get("risk_level", "HIGH"))[:16],
+                    "recommended_mode_reason": str(parsed.get("recommended_mode_reason", "Optimal Bedrock AI emergency route."))[:220],
+                    "waypoints": cleaned_wps,
+                }
+    except Exception as exc:
+        print(f"[BedrockRoute] Fallback triggered: {exc}")
+
+    if route_result is None:
+        route_result = _build_fallback_route(mode, start, target, event_type, sector)
+
+    payload = {
+        "type": "route_planned",
+        "room_code": room_code,
+        "player_id": player_id,
+        "route": route_result,
+    }
+    _broadcast_room(apigw, connections_table, room_code, payload, ensure_conn_id=conn_id)
     return {"statusCode": 200}
 
 
@@ -684,6 +891,14 @@ def lambda_handler(event: dict, context=None) -> dict:
         return {"statusCode": 200}
 
     action = str(body.get("action", "")).strip()
+    if action == "ping":
+        _post_to_connection(
+            apigw,
+            connections_table,
+            conn_id,
+            {"type": "pong", "ts": int(time.time())},
+        )
+        return {"statusCode": 200}
     if action == "create_room":
         return _handle_create_room(apigw, connections_table, rooms_table, conn_id, body)
     if action == "join_room":
@@ -709,7 +924,9 @@ def lambda_handler(event: dict, context=None) -> dict:
     if action in ("player_state", "dispatch_event", "heli_state", "mission_state"):
         return _handle_relay_action(apigw, connections_table, conn_id, room_code, player_id, action, body)
     if action == "mission_complete":
-        return _handle_mission_complete(apigw, connections_table, leaderboard_table, room_code, player_id, body)
+        return _handle_mission_complete(apigw, connections_table, leaderboard_table, conn_id, room_code, player_id, body)
+    if action == "plan_route":
+        return _handle_plan_route(apigw, connections_table, conn_id, room_code, player_id, body)
 
     _send_error(apigw, connections_table, conn_id, "INVALID_ACTION", f"Unsupported action '{action}'.")
     return {"statusCode": 200}

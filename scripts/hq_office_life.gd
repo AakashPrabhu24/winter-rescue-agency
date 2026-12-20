@@ -61,29 +61,27 @@ func apply_web_perf_mode(enabled: bool = true) -> void:
 			n.queue_free()
 
 
-func build(player: Node3D, day_night: DayNightSystem = null) -> void:
+func build(player: Node3D, day_night: DayNightSystem = null, hq_root: Node3D = null) -> void:
 	_player = player
 	_add_warm_interior_lights(day_night)
-	_spawn_receptionist()
-	_spawn_seated_workers()
-	_spawn_roaming_staff()
+	_spawn_seated_workers(hq_root)
+	_spawn_roaming_staff(hq_root)
 	_setup_ambient_office_audio()
-	print("[HQOfficeLife] Populated Receptionist + %d seated typists + %d roaming staff + warm lights + ambient audio." % [
+	print("[HQOfficeLife] Populated %d seated typists + %d roaming staff snapped to GLB anchors + warm lights + ambient audio." % [
 		_seated_staff.size(), _walkers.size()
 	])
 
 
 func _add_warm_interior_lights(day_night: DayNightSystem) -> void:
-	# Note: Blender (x, y, z) -> Godot (x, z, -y)
+	# On Web, use at most 2 shadowless fill OmniLight3Ds + cheap emissive ceiling strips!
+	var is_web := _is_web_perf()
 	var light_pts := [
-		{"pos": Vector3(2.0, 3.65, 5.2), "e": 2.3, "r": 16.0},    # Reception lobby
-		{"pos": Vector3(11.0, 3.65, 5.0), "e": 2.4, "r": 18.0},   # Dispatch front
-		{"pos": Vector3(11.0, 3.65, -1.5), "e": 2.3, "r": 18.0},  # Dispatch mid
-		{"pos": Vector3(11.0, 3.65, -6.5), "e": 2.0, "r": 16.0},  # Dispatch rear/printer
-		{"pos": Vector3(-11.5, 3.65, 2.5), "e": 2.2, "r": 18.0},  # Lounge seating
-		{"pos": Vector3(-4.3, 4.0, 2.0), "e": 1.8, "r": 14.0},    # Stairwell tower
-		{"pos": Vector3(2.0, 7.2, -2.0), "e": 2.1, "r": 16.0},    # Upper Director desk
-		{"pos": Vector3(11.2, 7.2, -2.2), "e": 2.3, "r": 18.0},   # Upper Briefing table
+		{"pos": Vector3( 2.0, 3.25,  1.5), "e": 2.6, "r": 22.0},   # Floor 1 Fill
+		{"pos": Vector3( 1.5, 7.05,  2.0), "e": 2.6, "r": 22.0},   # Floor 2 Fill
+	] if is_web else [
+		{"pos": Vector3( 1.5, 3.25,  1.5), "e": 2.7, "r": 24.0},   # Floor 1 Fill
+		{"pos": Vector3( 2.5, 7.05,  2.2), "e": 2.7, "r": 24.0},   # Floor 2 Dispatch Fill
+		{"pos": Vector3(12.0, 9.60, -6.5), "e": 1.8, "r": 12.0},   # Rooftop Bulkhead
 	]
 	for lp in light_pts:
 		var omni := OmniLight3D.new()
@@ -96,6 +94,25 @@ func _add_warm_interior_lights(day_night: DayNightSystem) -> void:
 		add_child(omni)
 		if day_night:
 			day_night.register_night_light(omni, float(lp["e"]) * 0.75, float(lp["e"]) * 1.25)
+
+	if is_web:
+		var strip_mat := StandardMaterial3D.new()
+		strip_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		strip_mat.albedo_color = Color(1.0, 0.94, 0.82)
+		var strip_mesh := BoxMesh.new()
+		strip_mesh.size = Vector3(4.2, 0.06, 0.28)
+		strip_mesh.material = strip_mat
+		for spos in [
+			Vector3(-9.0, 3.38, -1.5),
+			Vector3(9.2, 3.38, 0.5),
+			Vector3(-8.5, 7.18, 0.0),
+			Vector3(9.6, 7.18, 4.8),
+		]:
+			var strip := MeshInstance3D.new()
+			strip.mesh = strip_mesh
+			strip.position = spos
+			strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(strip)
 
 
 func _spawn_character_model(model_path: String) -> Node3D:
@@ -139,19 +156,19 @@ func _spawn_receptionist() -> void:
 	_receptionist = holder
 
 
-func _spawn_seated_workers() -> void:
-	# Convert Blender (x, y, z) -> Godot (x, z, -y)
-	var seats := [
-		# Ground Dispatch Wing (6 desks at X=9.4 / 13.2, Y=-5.2 / -0.6 / +4.0, chair +0.62 in -Y -> +Z)
-		{"pos": Vector3(9.4, FLOOR0, 5.82), "yaw": 180.0, "model": 0},
-		{"pos": Vector3(13.2, FLOOR0, 5.82), "yaw": 180.0, "model": 1},
-		{"pos": Vector3(9.4, FLOOR0, 1.22), "yaw": 180.0, "model": 2},
-		{"pos": Vector3(13.2, FLOOR0, 1.22), "yaw": 180.0, "model": 3},
-		{"pos": Vector3(9.4, FLOOR0, -3.38), "yaw": 180.0, "model": 1},
-		{"pos": Vector3(13.2, FLOOR0, -3.38), "yaw": 180.0, "model": 4},
-		# Upper Floor Director desk (Blender (2.0, 3.55, 4.22) -> Godot (2.0, 4.22, -3.55))
-		{"pos": Vector3(2.0, FLOOR1, -3.55), "yaw": 0.0, "model": 0},
-	]
+func _spawn_seated_workers(hq_root: Node3D = null) -> void:
+	var seats: Array[Dictionary] = []
+	if hq_root:
+		for i in range(1, 9):
+			var nm := "Anchor_OfficeSeat_%02d" % i
+			var a := hq_root.find_child(nm, true, false) as Node3D
+			if a:
+				seats.append({"pos": a.position, "yaw": a.rotation_degrees.y + 180.0, "model": i % STAFF_MODELS.size()})
+	if seats.is_empty():
+		seats = [
+			{"pos": Vector3(7.6, 0.0, 5.85), "yaw": 180.0, "model": 0},
+			{"pos": Vector3(11.4, 0.0, 5.85), "yaw": 180.0, "model": 1},
+		]
 	var max_seated: int = 2 if _is_web_perf() else seats.size()
 	for i in range(mini(seats.size(), max_seated)):
 		var s: Dictionary = seats[i]
@@ -161,26 +178,32 @@ func _spawn_seated_workers() -> void:
 		holder.rotation_degrees = Vector3(0.0, float(s["yaw"]), 0.0)
 		var m := _spawn_character_model(STAFF_MODELS[int(s["model"]) % STAFF_MODELS.size()])
 		if m:
-			# Lower slightly so character reads cleanly as seated at the swivel chair & desk height
-			m.position = Vector3(0.0, -0.34, 0.0)
-			m.scale = Vector3(0.96, 0.92, 0.96)
+			# Keep feet flush on top of floor slab (never sink through ceiling into room below!)
+			m.position = Vector3(0.0, 0.0, 0.0)
+			m.scale = Vector3(0.95, 0.92, 0.95)
 			holder.add_child(m)
 			_play_clip(m, "Idle")
 		add_child(holder)
 		_seated_staff.append({"node": holder, "base_y": (s["pos"] as Vector3).y, "base_yaw": float(s["yaw"]), "phase": float(i) * 1.37})
 
 
-func _spawn_roaming_staff() -> void:
-	var routes := [
-		# Lobby <-> Water Cooler <-> Dispatch aisle
-		{"wps": [Vector3(2.0, FLOOR0, 6.2), Vector3(4.6, FLOOR0, 4.6), Vector3(7.6, FLOOR0, 4.6), Vector3(7.6, FLOOR0, -2.5), Vector3(4.6, FLOOR0, 2.0)], "model": 1, "spd": 1.35},
-		# Dispatch rear Printer <-> mid desks
-		{"wps": [Vector3(10.2, FLOOR0, -7.2), Vector3(11.4, FLOOR0, -3.8), Vector3(11.4, FLOOR0, 2.6), Vector3(10.2, FLOOR0, -7.2)], "model": 2, "spd": 1.25},
-		# Lounge patrol / coffee area
-		{"wps": [Vector3(-10.2, FLOOR0, 5.2), Vector3(-10.2, FLOOR0, -1.5), Vector3(-12.2, FLOOR0, -5.8)], "model": 3, "spd": 1.15},
-		# Upper floor briefing walkway
-		{"wps": [Vector3(7.5, FLOOR1, -2.2), Vector3(4.0, FLOOR1, -2.2), Vector3(4.0, FLOOR1, 5.8), Vector3(7.5, FLOOR1, 5.8)], "model": 4, "spd": 1.30},
-	]
+func _spawn_roaming_staff(hq_root: Node3D = null) -> void:
+	var f1_wps: Array[Vector3] = []
+	var f2_wps: Array[Vector3] = []
+	if hq_root:
+		for i in range(1, 4):
+			var a := hq_root.find_child("Anchor_OfficePatrol_%02d" % i, true, false) as Node3D
+			if a: f1_wps.append(a.position)
+		for i in range(4, 7):
+			var a := hq_root.find_child("Anchor_OfficePatrol_%02d" % i, true, false) as Node3D
+			if a: f2_wps.append(a.position)
+	var routes: Array[Dictionary] = []
+	if f1_wps.size() >= 2:
+		routes.append({"wps": f1_wps, "model": 1, "spd": 1.25})
+	if f2_wps.size() >= 2:
+		routes.append({"wps": f2_wps, "model": 3, "spd": 1.15})
+	if routes.is_empty():
+		routes.append({"wps": [Vector3(0.0, 0.0, 4.5), Vector3(5.8, 0.0, 3.2)], "model": 1, "spd": 1.25})
 	var max_walkers: int = 1 if _is_web_perf() else routes.size()
 	for i in range(mini(routes.size(), max_walkers)):
 		var r: Dictionary = routes[i]
@@ -212,11 +235,51 @@ func _setup_ambient_office_audio() -> void:
 	_audio.play()
 
 
+var _anims_paused: bool = false
+
+
+func _set_staff_anims_paused(paused: bool) -> void:
+	if _anims_paused == paused:
+		return
+	_anims_paused = paused
+	var nodes: Array[Node3D] = []
+	if is_instance_valid(_receptionist):
+		nodes.append(_receptionist)
+	for st in _seated_staff:
+		var n := st.get("node") as Node3D
+		if is_instance_valid(n):
+			nodes.append(n)
+	for w in _walkers:
+		var n := w.get("node") as Node3D
+		if is_instance_valid(n):
+			nodes.append(n)
+	for holder in nodes:
+		for ap in holder.find_children("*", "AnimationPlayer", true, false):
+			var anim := ap as AnimationPlayer
+			if paused:
+				anim.pause()
+			elif anim.current_animation != "":
+				anim.play()
+
+
 func _process(delta: float) -> void:
 	_elapsed += delta
-	# Distance-throttle indoor NPC animations when player is far outside HQ
-	if is_instance_valid(_player) and global_position.distance_to(_player.global_position) > 55.0:
+	var is_web := _is_web_perf()
+	var cull_dist := float(get_meta("cull_dist_override", 35.0 if is_web else 55.0))
+	var far_or_offscreen := false
+	var pdist := 0.0
+	if is_instance_valid(_player):
+		pdist = global_position.distance_to(_player.global_position)
+	if is_instance_valid(_player) and pdist > cull_dist:
+		far_or_offscreen = true
+	else:
+		var cam := get_viewport().get_camera_3d()
+		if cam and pdist > 16.0 and not cam.is_position_in_frustum(global_position + Vector3.UP * 3.0):
+			far_or_offscreen = true
+	if far_or_offscreen:
+		_set_staff_anims_paused(true)
 		return
+	_set_staff_anims_paused(false)
 
 	# Receptionist subtly looks toward player inside reception
 	if is_instance_valid(_receptionist) and is_instance_valid(_player):

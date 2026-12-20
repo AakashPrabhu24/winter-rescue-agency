@@ -2,8 +2,9 @@ extends RigidBody3D
 
 signal seat_changed(seat_idx: int, seat_label: String)
 signal side_doors_changed(open: bool)
-signal luggage_changed(slots: Array[String])
 signal rope_state_changed(deployed: bool, length_m: float, victim_attached: bool)
+
+const SurvivorVisual := preload("res://scripts/survivor_visual.gd")
 
 const SEAT_LABELS: Array[String] = [
 	"Pilot (Front Cockpit)",
@@ -15,7 +16,6 @@ const SEAT_OFFSETS: Array[Vector3] = [
 	Vector3(-0.72, 0.95, -1.05),
 	Vector3(0.72, 0.95, -1.05),
 ]
-const MAX_LUGGAGE_SLOTS: int = 8
 const MAX_ROPE_LENGTH: float = 65.0
 const ROPE_SEGMENTS: int = 24
 const ROPE_EXTEND_SPEED: float = 9.5
@@ -53,6 +53,7 @@ var _winch_anchor: Marker3D
 var _rappel_cam: Camera3D
 
 var _side_door_nodes: Array[Dictionary] = []
+var _hinged_door_pivots: Array[Dictionary] = []
 
 var engine_on: bool = false
 var engine_rpm: float = 0.0  # 0.0 to 1.0
@@ -75,14 +76,6 @@ var _has_remote_pilot_xf: bool = false
 var _last_crew_net_len: float = -1.0
 var _crew_net_accum: float = 0.0
 
-# 8-slot luggage inventory
-var luggage_slots: Array[String] = ["", "", "", "", "", "", "", ""]
-var _luggage_layer: CanvasLayer = null
-var _luggage_panel: PanelContainer = null
-var _luggage_slot_btns: Array[Button] = []
-var _luggage_status_label: Label = null
-var _luggage_open: bool = false
-
 # Rappel / rescue rope state
 var rope_deployed: bool = false
 var rope_length: float = 0.0
@@ -91,9 +84,10 @@ var _attached_victim_name: String = ""
 var _rope_mesh_inst: MeshInstance3D = null
 var _rope_imm: ImmediateMesh = null
 var _rope_hook: MeshInstance3D = null
-var _rope_victim_badge: MeshInstance3D = null
+var _rope_victim_badge: Node3D = null
 var _rope_sway_phase: float = 0.0
 var _rope_emit_accum: float = 0.0
+var _rope_visual_accum: float = 0.0
 var _last_emitted_rope_len: float = -1.0
 var _rappel_cam_yaw: float = 0.0
 var _rappel_cam_pitch: float = -0.35
@@ -141,14 +135,16 @@ func _ready() -> void:
 		_rappel_cam.far = 4000.0
 
 	_collect_side_door_nodes(self)
+	_split_baked_front_doors()
+	side_doors_open = true
 
 	entity = VehicleEntity.new()
 	entity.name = "VehicleEntity"
 	entity.vehicle_display_name = "Rescue Helicopter (Flight Care 2)"
 	entity.enter_prompt = "[E] Board Rescue Helicopter"
-	entity.exit_prompt = "[F] Exit · [Tab] Seat · [T] Doors · [B] Luggage · [L] Lights"
+	entity.exit_prompt = "[F] Exit · [Tab] Seat · [T] Doors · [L] Lights"
 	entity.chase_spring_length = 16.0
-	entity.fuel_burn_rate = 0.35
+	entity.fuel_burn_rate = 0.0
 	entity.seat_local_offset = SEAT_OFFSETS[0]
 	add_child(entity)
 	entity.setup_shared_rig(self)
@@ -159,7 +155,123 @@ func _ready() -> void:
 	if OS.has_feature("web") and _rotor_wash:
 		_rotor_wash.amount = maxi(1, int(round(float(_rotor_wash.amount) * 0.5)))
 	_setup_rappel_rope_visuals()
-	_build_luggage_ui()
+
+
+func _split_baked_front_doors() -> void:
+	# rescue_heli.glb bakes both open front doors directly inside Fuselage at |x| > 0.90,
+	# y in [0.90..2.35], z in [-3.85..-2.25]. Split them ONCE at startup into real hinged
+	# pivots so boarding the helicopter smoothly swings both doors flush shut.
+	var fuse_mi: MeshInstance3D = _find_named(self, "Fuselage") as MeshInstance3D
+	if fuse_mi == null or not (fuse_mi.mesh is ArrayMesh):
+		return
+	var src_mesh: ArrayMesh = fuse_mi.mesh as ArrayMesh
+	var surf_count: int = src_mesh.get_surface_count()
+	if surf_count == 0:
+		return
+
+	var left_hinge := Vector3(-0.88, 1.55, -3.55)
+	var right_hinge := Vector3(0.88, 1.55, -3.55)
+	var body_mesh := ArrayMesh.new()
+	var left_mesh := ArrayMesh.new()
+	var right_mesh := ArrayMesh.new()
+	var left_tris: int = 0
+	var right_tris: int = 0
+
+	for si in range(surf_count):
+		var arrays: Array = src_mesh.surface_get_arrays(si)
+		if arrays.is_empty() or arrays[Mesh.ARRAY_VERTEX] == null:
+			continue
+		var mat: Material = fuse_mi.get_active_material(si)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var norms: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL] if arrays[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+		var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV] if arrays[Mesh.ARRAY_TEX_UV] != null else PackedVector2Array()
+		var idxs: PackedInt32Array = arrays[Mesh.ARRAY_INDEX] if arrays[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+		var has_n: bool = norms.size() == verts.size()
+		var has_uv: bool = uvs.size() == verts.size()
+		var has_idx: bool = idxs.size() >= 3
+		var tri_count: int = (idxs.size() / 3) if has_idx else (verts.size() / 3)
+
+		var st_body := SurfaceTool.new()
+		var st_left := SurfaceTool.new()
+		var st_right := SurfaceTool.new()
+		st_body.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st_left.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st_right.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var n_body := 0
+		var n_left := 0
+		var n_right := 0
+
+		for ti in range(tri_count):
+			var i0: int = idxs[ti * 3] if has_idx else ti * 3
+			var i1: int = idxs[ti * 3 + 1] if has_idx else ti * 3 + 1
+			var i2: int = idxs[ti * 3 + 2] if has_idx else ti * 3 + 2
+			var v0: Vector3 = verts[i0]
+			var v1: Vector3 = verts[i1]
+			var v2: Vector3 = verts[i2]
+			var c: Vector3 = (v0 + v1 + v2) / 3.0
+			var target_st: SurfaceTool = st_body
+			var offset := Vector3.ZERO
+			if c.y > 0.90 and c.y < 2.35 and c.z > -3.85 and c.z < -2.25:
+				if c.x < -0.90:
+					target_st = st_left
+					offset = left_hinge
+					n_left += 1
+				elif c.x > 0.90:
+					target_st = st_right
+					offset = right_hinge
+					n_right += 1
+				else:
+					n_body += 1
+			else:
+				n_body += 1
+
+			for vi in [i0, i1, i2]:
+				if has_n:
+					target_st.set_normal(norms[vi])
+				if has_uv:
+					target_st.set_uv(uvs[vi])
+				target_st.add_vertex(verts[vi] - offset)
+
+		if n_body > 0:
+			if mat:
+				st_body.set_material(mat)
+			st_body.commit(body_mesh)
+		if n_left > 0:
+			if mat:
+				st_left.set_material(mat)
+			st_left.commit(left_mesh)
+			left_tris += n_left
+		if n_right > 0:
+			if mat:
+				st_right.set_material(mat)
+			st_right.commit(right_mesh)
+			right_tris += n_right
+
+	if left_tris == 0 and right_tris == 0:
+		return
+
+	fuse_mi.mesh = body_mesh
+	var door_parent: Node = fuse_mi.get_parent()
+	if left_tris > 0:
+		var lp := Node3D.new()
+		lp.name = "LeftFrontDoorPivot"
+		lp.position = left_hinge
+		door_parent.add_child(lp)
+		var lmi := MeshInstance3D.new()
+		lmi.name = "LeftFrontDoorMesh"
+		lmi.mesh = left_mesh
+		lp.add_child(lmi)
+		_hinged_door_pivots.append({"node": lp, "closed_yaw": deg_to_rad(43.0)})
+	if right_tris > 0:
+		var rp := Node3D.new()
+		rp.name = "RightFrontDoorPivot"
+		rp.position = right_hinge
+		door_parent.add_child(rp)
+		var rmi := MeshInstance3D.new()
+		rmi.name = "RightFrontDoorMesh"
+		rmi.mesh = right_mesh
+		rp.add_child(rmi)
+		_hinged_door_pivots.append({"node": rp, "closed_yaw": deg_to_rad(-43.0)})
 
 
 func _collect_side_door_nodes(node: Node) -> void:
@@ -237,237 +349,33 @@ func _setup_rappel_rope_visuals() -> void:
 	_rope_mesh_inst.visible = false
 	add_child(_rope_mesh_inst)
 
-	# Weighted end hook sphere
+	# Compact metallic winch carabiner tip (no giant red blob!)
 	_rope_hook = MeshInstance3D.new()
 	_rope_hook.name = "RappelHook"
 	_rope_hook.top_level = true
-	var sph: SphereMesh = SphereMesh.new()
-	sph.radius = 0.22
-	sph.height = 0.44
-	sph.radial_segments = 14
-	sph.rings = 10
+	var sph: CylinderMesh = CylinderMesh.new()
+	sph.top_radius = 0.045
+	sph.bottom_radius = 0.06
+	sph.height = 0.14
+	sph.radial_segments = 8
 	_rope_hook.mesh = sph
 	var hook_mat: StandardMaterial3D = StandardMaterial3D.new()
-	hook_mat.albedo_color = Color(0.98, 0.22, 0.14, 1.0)
-	hook_mat.metallic = 0.65
-	hook_mat.roughness = 0.28
-	hook_mat.emission_enabled = true
-	hook_mat.emission = Color(1.0, 0.24, 0.12, 1.0)
-	hook_mat.emission_energy_multiplier = 0.55
+	hook_mat.albedo_color = Color(0.28, 0.30, 0.34, 1.0)
+	hook_mat.metallic = 0.80
+	hook_mat.roughness = 0.35
 	_rope_hook.material_override = hook_mat
+	_rope_hook.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_rope_hook.visible = false
 	add_child(_rope_hook)
 
-	# Small rescue harness indicator when a victim is attached
-	_rope_victim_badge = MeshInstance3D.new()
-	_rope_victim_badge.name = "AttachedVictimIndicator"
-	var cap: CapsuleMesh = CapsuleMesh.new()
-	cap.radius = 0.28
-	cap.height = 1.25
-	_rope_victim_badge.mesh = cap
-	var vmat: StandardMaterial3D = StandardMaterial3D.new()
-	vmat.albedo_color = Color(0.96, 0.72, 0.18, 1.0)
-	vmat.roughness = 0.55
-	_rope_victim_badge.material_override = vmat
-	_rope_victim_badge.position = Vector3(0.0, -0.78, 0.0)
-	_rope_victim_badge.visible = false
-	_rope_hook.add_child(_rope_victim_badge)
+	# The same survivor appears on the bridge, in the river and below the hook.
+	_rope_victim_badge = SurvivorVisual.create("Idle")
+	if _rope_victim_badge:
+		_rope_victim_badge.name = "WinchedSurvivor"
+		_rope_victim_badge.position = Vector3(0.0, -1.78, 0.0)
+		_rope_victim_badge.visible = false
+		_rope_hook.add_child(_rope_victim_badge)
 
-
-func _build_luggage_ui() -> void:
-	_luggage_layer = CanvasLayer.new()
-	_luggage_layer.name = "HeliLuggageLayer"
-	_luggage_layer.layer = 18
-	_luggage_layer.visible = false
-	add_child(_luggage_layer)
-
-	var center: CenterContainer = CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_luggage_layer.add_child(center)
-
-	_luggage_panel = PanelContainer.new()
-	_luggage_panel.custom_minimum_size = Vector2(520.0, 290.0)
-	var glass: StyleBoxFlat = StyleBoxFlat.new()
-	glass.bg_color = Color(0.09, 0.11, 0.15, 0.86)
-	glass.border_color = Color(0.78, 0.45, 0.96, 0.58)
-	glass.border_width_left = 2
-	glass.border_width_right = 2
-	glass.border_width_top = 2
-	glass.border_width_bottom = 2
-	glass.corner_radius_top_left = 14
-	glass.corner_radius_top_right = 14
-	glass.corner_radius_bottom_left = 14
-	glass.corner_radius_bottom_right = 14
-	glass.content_margin_left = 22
-	glass.content_margin_right = 22
-	glass.content_margin_top = 18
-	glass.content_margin_bottom = 18
-	glass.shadow_color = Color(0.0, 0.0, 0.0, 0.48)
-	glass.shadow_size = 18
-	glass.shadow_offset = Vector2(0, 6)
-	_luggage_panel.add_theme_stylebox_override("panel", glass)
-	center.add_child(_luggage_panel)
-
-	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
-	_luggage_panel.add_child(vbox)
-
-	var header: HBoxContainer = HBoxContainer.new()
-	vbox.add_child(header)
-
-	var title: Label = Label.new()
-	title.text = "HELICOPTER LUGGAGE BAY  (8 SLOTS)"
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_theme_color_override("font_color", RescueUITheme.TEXT_PRIMARY)
-	title.add_theme_font_size_override("font_size", 17)
-	var ui_font: Font = RescueUITheme.get_ui_font()
-	if ui_font:
-		title.add_theme_font_override("font", ui_font)
-	header.add_child(title)
-
-	var close_btn: Button = Button.new()
-	close_btn.text = "Close [B]"
-	close_btn.custom_minimum_size = Vector2(88.0, 30.0)
-	var cstyle: StyleBoxFlat = _make_rounded_btn_style(RescueUITheme.BG_BTN, RescueUITheme.BORDER_ICE, 8)
-	var chover: StyleBoxFlat = _make_rounded_btn_style(RescueUITheme.BG_BTN_HOVER, RescueUITheme.ACCENT_PRIMARY, 8)
-	close_btn.add_theme_stylebox_override("normal", cstyle)
-	close_btn.add_theme_stylebox_override("hover", chover)
-	close_btn.add_theme_stylebox_override("pressed", chover)
-	close_btn.add_theme_color_override("font_color", RescueUITheme.TEXT_PRIMARY)
-	close_btn.pressed.connect(func() -> void: toggle_luggage_ui())
-	header.add_child(close_btn)
-
-	var grid: GridContainer = GridContainer.new()
-	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
-	vbox.add_child(grid)
-
-	_luggage_slot_btns.clear()
-	for i: int in range(MAX_LUGGAGE_SLOTS):
-		var btn: Button = Button.new()
-		btn.custom_minimum_size = Vector2(110.0, 74.0)
-		btn.clip_text = true
-		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		btn.add_theme_color_override("font_color", RescueUITheme.TEXT_PRIMARY)
-		btn.add_theme_font_size_override("font_size", 12)
-		if ui_font:
-			btn.add_theme_font_override("font", ui_font)
-		var slot_normal: StyleBoxFlat = _make_rounded_btn_style(Color(0.14, 0.16, 0.21, 0.90), Color(0.55, 0.62, 0.78, 0.35), 10)
-		var slot_hover: StyleBoxFlat = _make_rounded_btn_style(Color(0.24, 0.20, 0.32, 0.96), RescueUITheme.ACCENT_PRIMARY, 10)
-		btn.add_theme_stylebox_override("normal", slot_normal)
-		btn.add_theme_stylebox_override("hover", slot_hover)
-		btn.add_theme_stylebox_override("pressed", slot_hover)
-		var idx: int = i
-		btn.pressed.connect(func() -> void: _on_luggage_slot_pressed(idx))
-		grid.add_child(btn)
-		_luggage_slot_btns.append(btn)
-
-	_luggage_status_label = Label.new()
-	_luggage_status_label.text = "Click a filled slot to withdraw equipment, or empty slot to stow held tool."
-	_luggage_status_label.add_theme_color_override("font_color", RescueUITheme.TEXT_MUTED)
-	_luggage_status_label.add_theme_font_size_override("font_size", 12)
-	if ui_font:
-		_luggage_status_label.add_theme_font_override("font", ui_font)
-	vbox.add_child(_luggage_status_label)
-
-	_refresh_luggage_ui()
-
-
-func _make_rounded_btn_style(bg: Color, border: Color, radius: int) -> StyleBoxFlat:
-	var s: StyleBoxFlat = StyleBoxFlat.new()
-	s.bg_color = bg
-	s.border_color = border
-	s.border_width_left = 1
-	s.border_width_right = 1
-	s.border_width_top = 1
-	s.border_width_bottom = 1
-	s.corner_radius_top_left = radius
-	s.corner_radius_top_right = radius
-	s.corner_radius_bottom_left = radius
-	s.corner_radius_bottom_right = radius
-	s.content_margin_left = 8
-	s.content_margin_right = 8
-	s.content_margin_top = 6
-	s.content_margin_bottom = 6
-	return s
-
-
-func _on_luggage_slot_pressed(slot_idx: int) -> void:
-	if slot_idx < 0 or slot_idx >= MAX_LUGGAGE_SLOTS:
-		return
-	var current_id: String = luggage_slots[slot_idx]
-	if current_id != "":
-		var taken: String = take_item(slot_idx)
-		if _luggage_status_label:
-			_luggage_status_label.text = "Withdrew: %s" % _format_item_name(taken)
-		_try_give_item_to_player(taken)
-	else:
-		var held: String = _try_get_held_item_from_player()
-		if held != "":
-			if store_item(held):
-				_try_remove_held_item_from_player(held)
-				if _luggage_status_label:
-					_luggage_status_label.text = "Stored: %s" % _format_item_name(held)
-		elif _luggage_status_label:
-			_luggage_status_label.text = "Slot %d is empty. Equip a tool from HQ Tool Room to stow it." % (slot_idx + 1)
-
-
-func _format_item_name(item_id: String) -> String:
-	var info: Dictionary = ItemCatalog.get_item(item_id)
-	if info.has("name"):
-		return String(info["name"])
-	return item_id.capitalize().replace("_", " ")
-
-
-func _try_get_held_item_from_player() -> String:
-	if entity == null or not is_instance_valid(entity._player_ref):
-		return ""
-	var p: Node = entity._player_ref
-	var ic: Node = p.get_node_or_null("ItemController")
-	if ic and ic.has_method("get_equipped_item_id"):
-		return String(ic.call("get_equipped_item_id"))
-	if p.has_method("get_equipped_item_id"):
-		return String(p.call("get_equipped_item_id"))
-	return ""
-
-
-func _try_remove_held_item_from_player(item_id: String) -> void:
-	if entity == null or not is_instance_valid(entity._player_ref):
-		return
-	var p: Node = entity._player_ref
-	var ic: Node = p.get_node_or_null("ItemController")
-	if ic and ic.has_method("remove_item"):
-		ic.call("remove_item", item_id)
-	elif p.has_method("remove_item"):
-		p.call("remove_item", item_id)
-
-
-func _try_give_item_to_player(item_id: String) -> void:
-	if item_id == "" or entity == null or not is_instance_valid(entity._player_ref):
-		return
-	var p: Node = entity._player_ref
-	var ic: Node = p.get_node_or_null("ItemController")
-	if ic and ic.has_method("add_item"):
-		ic.call("add_item", item_id)
-	elif p.has_method("add_item"):
-		p.call("add_item", item_id)
-
-
-func _refresh_luggage_ui() -> void:
-	for i: int in range(_luggage_slot_btns.size()):
-		var btn: Button = _luggage_slot_btns[i]
-		var item_id: String = luggage_slots[i] if i < luggage_slots.size() else ""
-		if item_id == "":
-			btn.text = "Slot %d\n[ Empty ]" % (i + 1)
-			btn.modulate = Color(0.76, 0.80, 0.88, 0.85)
-		else:
-			btn.text = "Slot %d\n%s" % [i + 1, _format_item_name(item_id)]
-			btn.modulate = Color(1.0, 1.0, 1.0, 1.0)
-
-
-# --- Multiplayer Seat Lock & Scoped Sync ---
 
 func set_local_player_id(pid: String) -> void:
 	local_player_id = pid
@@ -578,8 +486,6 @@ func _broadcast_heli_state(scope: String, force: bool = false) -> void:
 			payload["victim_name"] = _attached_victim_name
 		"doors":
 			payload["doors_open"] = side_doors_open
-		"luggage":
-			payload["luggage"] = luggage_slots.duplicate()
 		"seats":
 			payload["seats"] = seat_occupants.duplicate()
 		_:
@@ -596,7 +502,6 @@ func _broadcast_heli_state(scope: String, force: bool = false) -> void:
 			payload["victim_attached"] = victim_attached
 			payload["victim_name"] = _attached_victim_name
 			payload["seats"] = seat_occupants.duplicate()
-			payload["luggage"] = luggage_slots.duplicate()
 	nm.call("send_heli_state", payload, force)
 
 
@@ -651,11 +556,11 @@ func apply_remote_heli_state(state: Dictionary) -> void:
 			if _rope_hook:
 				_rope_hook.visible = r_dep
 		if state.has("rope_length"):
-			rope_length = clampf(float(state["rope_length"]), 0.0, MAX_ROPE_LENGTH)
+			var min_rope_length: float = 0.5 if rope_deployed else 0.0
+			rope_length = clampf(float(state["rope_length"]), min_rope_length, MAX_ROPE_LENGTH)
 		if state.has("victim_attached"):
 			victim_attached = bool(state["victim_attached"])
-			if _rope_victim_badge:
-				_rope_victim_badge.visible = victim_attached
+		_update_survivor_visual()
 		if state.has("victim_name"):
 			_attached_victim_name = String(state["victim_name"])
 
@@ -665,16 +570,7 @@ func apply_remote_heli_state(state: Dictionary) -> void:
 			if want_open != side_doors_open:
 				_set_side_doors_open(want_open, false)
 
-	if scope == "luggage" or scope == "full":
-		if state.has("luggage") and state["luggage"] is Array:
-			var arr: Array = state["luggage"] as Array
-			for i: int in range(MAX_LUGGAGE_SLOTS):
-				luggage_slots[i] = String(arr[i]) if i < arr.size() else ""
-			_refresh_luggage_ui()
-			luggage_changed.emit(luggage_slots.duplicate())
-
-
-# --- Public Seat / Door / Luggage / Rope API ---
+# --- Public Seat / Door / Rope API ---
 
 func get_seat_label() -> String:
 	var idx: int = clampi(current_seat, 0, SEAT_LABELS.size() - 1)
@@ -714,9 +610,9 @@ func _apply_seat_state() -> void:
 	if entity:
 		entity.seat_local_offset = SEAT_OFFSETS[current_seat]
 		if current_seat == 0:
-			entity.exit_prompt = "[F] Exit · [Tab] Seat · [T] Doors · [B] Luggage · [L] Lights"
+			entity.exit_prompt = "[F] Exit · [Tab] Seat · [T] Doors · [L] Lights"
 		else:
-			entity.exit_prompt = "[F] Exit · [Tab] Seat · [R] Rope · [W/S] Climb/Rappel · [T] Doors · [B] Luggage"
+			entity.exit_prompt = "[F] Exit · [Tab] Seat · [R] Rope · [W/S] Climb/Rappel · [T] Doors"
 		if entity.is_active:
 			entity.interaction_prompt_changed.emit(entity.vehicle_display_name, entity.exit_prompt, true)
 		if entity.is_active and is_instance_valid(entity._player_ref) and not rope_deployed:
@@ -743,53 +639,24 @@ func _set_side_doors_open(want_open: bool, broadcast: bool) -> bool:
 		var target_pos: Vector3 = closed_pos + (Vector3(0.22 * side_dir, 0.0, 1.15) if side_doors_open else Vector3.ZERO)
 		var tw: Tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		tw.tween_property(n3d, "position", target_pos, 0.42)
+	for hentry: Dictionary in _hinged_door_pivots:
+		var hp: Node3D = hentry["node"] as Node3D
+		if not is_instance_valid(hp):
+			continue
+		var target_yaw: float = 0.0 if side_doors_open else float(hentry["closed_yaw"])
+		var htw: Tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		htw.tween_property(hp, "rotation:y", target_yaw, 0.42)
 	side_doors_changed.emit(side_doors_open)
 	if broadcast:
 		_broadcast_heli_state("doors", true)
 	return side_doors_open
 
 
-func toggle_luggage_ui() -> void:
-	_luggage_open = not _luggage_open
-	if _luggage_layer:
-		_luggage_layer.visible = _luggage_open
-	if _luggage_open:
-		_refresh_luggage_ui()
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	elif entity and entity.is_active:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-
-
-func store_item(item_id: String) -> bool:
-	if item_id == "":
-		return false
-	for i: int in range(MAX_LUGGAGE_SLOTS):
-		if luggage_slots[i] == "":
-			luggage_slots[i] = item_id
-			_refresh_luggage_ui()
-			luggage_changed.emit(luggage_slots.duplicate())
-			_broadcast_heli_state("luggage", true)
-			return true
-	return false
-
-
-func take_item(slot_idx: int) -> String:
-	if slot_idx < 0 or slot_idx >= MAX_LUGGAGE_SLOTS:
-		return ""
-	var item_id: String = luggage_slots[slot_idx]
-	if item_id == "":
-		return ""
-	luggage_slots[slot_idx] = ""
-	_refresh_luggage_ui()
-	luggage_changed.emit(luggage_slots.duplicate())
-	_broadcast_heli_state("luggage", true)
-	return item_id
-
-
 func toggle_rope() -> bool:
 	if rope_deployed:
 		rope_deployed = false
 		rope_length = 0.0
+		_set_local_player_rappelling(false, Vector3.ZERO, 0.0)
 		if _rope_mesh_inst:
 			_rope_mesh_inst.visible = false
 		if _rope_hook:
@@ -808,17 +675,91 @@ func toggle_rope() -> bool:
 			_rope_mesh_inst.visible = true
 		if _rope_hook:
 			_rope_hook.visible = true
+		var anchor_pos: Vector3 = _winch_anchor.global_position if _winch_anchor else to_global(Vector3(1.25, 1.52, -1.05))
+		_set_local_player_rappelling(true, anchor_pos, rope_length)
 		_update_active_camera()
 		_emit_rope_state(true)
+	_update_survivor_visual()
 	_broadcast_heli_state("crew", true)
 	return rope_deployed
+
+
+func toggle_pilot_winch() -> bool:
+	# Unmanned rescue winch rope controlled directly from Seat 0 (Pilot) for solo / hover river rescues.
+	if rope_deployed:
+		rope_deployed = false
+		rope_length = 0.0
+		if _rope_mesh_inst:
+			_rope_mesh_inst.visible = false
+		if _rope_hook:
+			_rope_hook.visible = false
+		_emit_rope_state(true)
+	else:
+		rope_deployed = true
+		rope_length = maxf(rope_length, 8.0)
+		if _rope_mesh_inst:
+			_rope_mesh_inst.visible = true
+		if _rope_hook:
+			_rope_hook.visible = true
+		_emit_rope_state(true)
+	_update_survivor_visual()
+	_broadcast_heli_state("crew", true)
+	return rope_deployed
+
+
+func get_hook_world_position() -> Vector3:
+	if _rope_hook and is_instance_valid(_rope_hook) and rope_deployed:
+		return _rope_hook.global_position
+	return _winch_anchor.global_position if _winch_anchor else global_position
+
+
+func release_rappel_for_exit() -> void:
+	if not rope_deployed:
+		return
+	rope_deployed = false
+	if _rope_mesh_inst:
+		_rope_mesh_inst.visible = false
+	if _rope_hook:
+		_rope_hook.visible = false
+	if entity and is_instance_valid(entity._player_ref):
+		entity._player_ref.set("_rappel_anchor_velocity", linear_velocity)
+
+
+func _set_local_player_rappelling(enabled: bool, anchor: Vector3, length_m: float) -> void:
+	if not entity or not entity.is_active or current_seat < 1 or not is_instance_valid(entity._player_ref):
+		return
+	var player: CharacterBody3D = entity._player_ref
+	if player.has_method("set_rappel_mode"):
+		var player_anchor: Vector3 = anchor
+		if enabled:
+			var world_parent: Node = entity._player_orig_parent if is_instance_valid(entity._player_orig_parent) else get_parent()
+			if player.get_parent() != world_parent:
+				var saved_xf: Transform3D = player.global_transform
+				player.get_parent().remove_child(player)
+				world_parent.add_child(player)
+				player.global_transform = saved_xf
+			var harness_height: float = 1.18
+			var start_below: float = minf(maxf(0.8, length_m - 0.25), 2.2)
+			player.global_position = anchor + Vector3.DOWN * start_below - Vector3.UP * harness_height
+		player.call("set_rappel_mode", enabled, player_anchor, length_m, linear_velocity)
+		if not enabled and player.get_parent() != self:
+			var seat_xf: Transform3D = global_transform * Transform3D(Basis.IDENTITY, SEAT_OFFSETS[current_seat])
+			player.get_parent().remove_child(player)
+			add_child(player)
+			player.global_transform = seat_xf
+		if enabled:
+			if _rappel_cam:
+				_rappel_cam.current = true
+			if entity.chase_camera:
+				entity.chase_camera.current = false
+			if entity.cockpit_camera:
+				entity.cockpit_camera.current = false
 
 
 func attach_victim(victim_name: String) -> void:
 	victim_attached = true
 	_attached_victim_name = victim_name
-	if _rope_victim_badge:
-		_rope_victim_badge.visible = true
+	_update_survivor_visual()
 	_emit_rope_state(true)
 	_broadcast_heli_state("crew", true)
 
@@ -827,11 +768,21 @@ func detach_victim() -> String:
 	var prev: String = _attached_victim_name
 	victim_attached = false
 	_attached_victim_name = ""
-	if _rope_victim_badge:
-		_rope_victim_badge.visible = false
+	_update_survivor_visual()
 	_emit_rope_state(true)
 	_broadcast_heli_state("crew", true)
 	return prev
+
+
+func _update_survivor_visual() -> void:
+	if not is_instance_valid(_rope_victim_badge) or not is_instance_valid(_rope_hook):
+		return
+	var parent: Node3D = _rope_hook if rope_deployed else self
+	if _rope_victim_badge.get_parent() != parent:
+		_rope_victim_badge.reparent(parent, false)
+	_rope_victim_badge.position = Vector3(0.0, -1.78, 0.0) if rope_deployed else Vector3(0.45, 0.95, -1.05)
+	_rope_victim_badge.rotation = Vector3.ZERO
+	_rope_victim_badge.visible = victim_attached
 
 
 func _emit_rope_state(force: bool = false) -> void:
@@ -879,23 +830,24 @@ func _on_active_changed(active: bool) -> void:
 	if active:
 		seat_occupants[str(current_seat)] = my_pid
 		_sync_freeze_state()
-		if not engine_on and entity.fuel > 0.0 and current_seat == 0:
+		if not engine_on and current_seat == 0:
 			engine_on = true
 		_hover_target_y = global_position.y
 		_hover_locked = true
+		if side_doors_open:
+			_set_side_doors_open(false, true)
 		_update_active_camera()
 		seat_changed.emit(current_seat, get_seat_label())
 		_broadcast_heli_state("seats", true)
 	else:
+		if current_seat == 0:
+			engine_on = false
+			_hover_locked = false
 		for k in ["0", "1", "2"]:
 			if String(seat_occupants.get(k, "")) == my_pid:
 				seat_occupants[k] = ""
 		_sync_freeze_state()
-		# Close luggage UI & clear residual cyclic/collective/yaw inputs
-		if _luggage_open:
-			_luggage_open = false
-			if _luggage_layer:
-				_luggage_layer.visible = false
+		# Clear residual flight inputs when leaving the helicopter.
 		if _rappel_cam:
 			_rappel_cam.current = false
 		reset_controls()
@@ -924,27 +876,18 @@ func _unhandled_input(event: InputEvent) -> void:
 	if is_instance_valid(entity._player_ref) and entity._player_ref.has_method("is_input_blocked") and bool(entity._player_ref.call("is_input_blocked")):
 		return
 
-	# Close luggage popup on B or Escape
-	if _luggage_open:
-		if event is InputEventKey:
-			var ke_l: InputEventKey = event as InputEventKey
-			if ke_l.pressed and not ke_l.echo and (ke_l.keycode == KEY_B or ke_l.keycode == KEY_ESCAPE):
-				toggle_luggage_ui()
-				get_viewport().set_input_as_handled()
-		return
-
-	# Mouse wheel adjusts rope length when rappelling
-	if rope_deployed and current_seat >= 1 and event is InputEventMouseButton:
+	# Mouse wheel adjusts rope length when rappelling or using pilot winch rope
+	if rope_deployed and event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		if mb.pressed:
 			if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-				rope_length = clampf(rope_length + ROPE_WHEEL_STEP, 0.0, MAX_ROPE_LENGTH)
+				rope_length = clampf(rope_length + ROPE_WHEEL_STEP, 0.5, MAX_ROPE_LENGTH)
 				_emit_rope_state(true)
 				_broadcast_heli_state("crew", true)
 				get_viewport().set_input_as_handled()
 				return
 			elif mb.button_index == MOUSE_BUTTON_WHEEL_UP:
-				rope_length = clampf(rope_length - ROPE_WHEEL_STEP, 0.0, MAX_ROPE_LENGTH)
+				rope_length = clampf(rope_length - ROPE_WHEEL_STEP, 0.5, MAX_ROPE_LENGTH)
 				_emit_rope_state(true)
 				_broadcast_heli_state("crew", true)
 				get_viewport().set_input_as_handled()
@@ -967,8 +910,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			# Strictly use F to exit helicopter (E is yaw right!)
 			if ke.keycode == KEY_F:
 				reset_controls()
-				if _luggage_open:
-					toggle_luggage_ui()
+				if rope_deployed:
+					release_rappel_for_exit()
 				entity.exit_vehicle()
 				get_viewport().set_input_as_handled()
 				return
@@ -992,12 +935,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				toggle_side_doors()
 				get_viewport().set_input_as_handled()
 				return
-			if ke.keycode == KEY_B:
-				toggle_luggage_ui()
-				get_viewport().set_input_as_handled()
-				return
-			if ke.keycode == KEY_R and current_seat >= 1:
-				toggle_rope()
+			if ke.keycode == KEY_R:
+				if current_seat >= 1:
+					toggle_rope()
+				else:
+					toggle_pilot_winch()
 				get_viewport().set_input_as_handled()
 				return
 			if ke.keycode == KEY_L:
@@ -1036,11 +978,9 @@ func _physics_process(delta: float) -> void:
 			)
 	else:
 		# Smooth engine RPM spool-up / spool-down
-		var wants_power: bool = engine_on and entity != null and entity.fuel > 0.0
+		var wants_power: bool = engine_on and entity != null
 		if wants_power:
 			engine_rpm = move_toward(engine_rpm, 1.0, spool_up_rate * delta)
-			if entity and entity.is_active and not entity.is_transitioning:
-				entity.fuel = maxf(0.0, entity.fuel - entity.fuel_burn_rate * engine_rpm * delta)
 		else:
 			engine_rpm = move_toward(engine_rpm, 0.0, spool_down_rate * delta)
 
@@ -1064,13 +1004,13 @@ func _physics_process(delta: float) -> void:
 	else:
 		altitude_m = maxf(0.0, global_position.y)
 
-	# Read pilot flight controls ONLY in Seat 0 when NOT frozen and with luggage UI closed
+	# Read pilot flight controls only in Seat 0 when not frozen.
 	var input_blocked: bool = entity != null and is_instance_valid(entity._player_ref) and entity._player_ref.has_method("is_input_blocked") and bool(entity._player_ref.call("is_input_blocked"))
 	var tgt_coll: float = 0.0
 	var tgt_pitch: float = 0.0
 	var tgt_roll: float = 0.0
 	var tgt_yaw: float = 0.0
-	var pilot_has_stick: bool = not freeze and entity != null and entity.is_active and not entity.is_transitioning and current_seat == 0 and not _luggage_open and not input_blocked
+	var pilot_has_stick: bool = not freeze and entity != null and entity.is_active and not entity.is_transitioning and current_seat == 0 and not input_blocked
 	if pilot_has_stick:
 		tgt_coll = Input.get_action_strength("heli_collective_up") - Input.get_action_strength("heli_collective_down")
 		tgt_pitch = Input.get_action_strength("heli_pitch_forward") - Input.get_action_strength("heli_pitch_back")
@@ -1084,7 +1024,8 @@ func _physics_process(delta: float) -> void:
 	_cmd_yaw = lerpf(_cmd_yaw, tgt_yaw, smooth_in)
 
 	if not freeze:
-		if engine_rpm > 0.55:
+		var pilot_flying: bool = engine_on and entity != null and entity.is_active and not entity.is_transitioning and current_seat == 0
+		if engine_rpm > 0.55 and pilot_flying:
 			var lift_factor: float = clampf((engine_rpm - 0.55) / 0.45, 0.0, 1.0)
 			var up_cur: Vector3 = global_transform.basis.y.normalized()
 
@@ -1145,7 +1086,7 @@ func _physics_process(delta: float) -> void:
 			var desired_yaw_vel: float = _cmd_yaw * yaw_rate_rad
 			var yaw_err: float = desired_yaw_vel - angular_velocity.y
 			apply_torque(Vector3.UP * yaw_err * yaw_damping)
-		elif altitude_m < 1.2:
+		elif altitude_m < 1.2 and engine_rpm <= 0.55:
 			# On ground with engine spooled down: stay solidly upright & calm
 			angular_velocity *= 0.85
 			_hover_target_y = global_position.y
@@ -1186,20 +1127,29 @@ func _physics_process(delta: float) -> void:
 		if not (rope_deployed and current_seat >= 1):
 			entity.update_chase_camera(delta, forward_spd)
 		entity.emit_telemetry(linear_velocity.length() * 3.6, engine_rpm * 100.0, altitude_m)
+		var audio := get_node_or_null("/root/AudioManager")
+		if audio:
+			audio.update_heli_audio(entity.is_active, engine_rpm, delta)
 
 
 func _update_rappel_rope(delta: float) -> void:
 	if not rope_deployed:
 		return
 
-	# Allow W (retract/climb up) and S (extend/rappel down) while in Seat 1 or Seat 2
+	# Allow W/S (crew rappel) or Z/X (pilot winch retract/extend)
 	var input_blocked: bool = entity != null and is_instance_valid(entity._player_ref) and entity._player_ref.has_method("is_input_blocked") and bool(entity._player_ref.call("is_input_blocked"))
-	if entity and entity.is_active and current_seat >= 1 and not _luggage_open and not input_blocked:
+	if entity and entity.is_active and not input_blocked:
 		var extend_input: float = 0.0
-		if Input.is_key_pressed(KEY_S):
-			extend_input += 1.0
-		if Input.is_key_pressed(KEY_W):
-			extend_input -= 1.0
+		if current_seat >= 1:
+			if Input.is_key_pressed(KEY_S):
+				extend_input += 1.0
+			if Input.is_key_pressed(KEY_W):
+				extend_input -= 1.0
+		else:
+			if Input.is_key_pressed(KEY_X):
+				extend_input += 1.0
+			if Input.is_key_pressed(KEY_Z):
+				extend_input -= 1.0
 		if absf(extend_input) > 0.01:
 			rope_length = clampf(rope_length + extend_input * ROPE_EXTEND_SPEED * delta, 0.5, MAX_ROPE_LENGTH)
 			_crew_net_accum += delta
@@ -1228,27 +1178,44 @@ func _update_rappel_rope(delta: float) -> void:
 				max_len = ground_dist
 				rope_length = minf(rope_length, max_len)
 
-	# Build dynamic segmented rope mesh hanging straight down with subtle wind sway
+	# Build the visual rope at 30 Hz; player tether remains updated every physics tick.
 	_rope_sway_phase += delta * 2.1
 	var sway_amp: float = clampf(linear_velocity.length() * 0.025 + 0.06, 0.04, 0.65)
 	var sway_dir: Vector3 = Vector3(sin(_rope_sway_phase) * sway_amp, 0.0, cos(_rope_sway_phase * 0.83) * sway_amp * 0.7)
 	var end_pos: Vector3 = anchor_pos + Vector3.DOWN * max_len + sway_dir * minf(max_len * 0.14, 1.8)
+	var player_hanging: bool = entity and entity.is_active and current_seat >= 1 and is_instance_valid(entity._player_ref) and bool(entity._player_ref.get("rappelling"))
+	if player_hanging:
+		var player: CharacterBody3D = entity._player_ref
+		player.call("set_rappel_tether", anchor_pos, max_len, linear_velocity)
+		end_pos = player.global_position + Vector3.UP * 1.18
 
-	if _rope_imm and _rope_mesh_inst:
+	_rope_visual_accum += delta
+	if _rope_visual_accum >= 1.0 / 30.0 and _rope_imm and _rope_mesh_inst:
+		_rope_visual_accum = 0.0
 		_rope_mesh_inst.global_transform = Transform3D.IDENTITY
 		_rope_imm.clear_surfaces()
 		_rope_imm.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 		var rope_r: float = 0.045
 		var sides: int = 6
 		var prev_ring: Array[Vector3] = []
+		var step_frac: float = 1.0 / float(ROPE_SEGMENTS)
+		var visible_length: float = anchor_pos.distance_to(end_pos)
 		for s: int in range(ROPE_SEGMENTS + 1):
 			var frac: float = float(s) / float(ROPE_SEGMENTS)
-			var seg_sway: float = sin(frac * PI) * 0.5 + frac * 0.5
-			var center_p: Vector3 = anchor_pos.lerp(anchor_pos + Vector3.DOWN * max_len, frac) + sway_dir * (seg_sway * minf(max_len * 0.14, 1.8))
+			var bow: float = sin(frac * PI) * minf(visible_length * 0.12, 0.9)
+			var center_p: Vector3 = anchor_pos.lerp(end_pos, frac) + sway_dir * bow
+			var before_frac: float = maxf(0.0, frac - step_frac)
+			var after_frac: float = minf(1.0, frac + step_frac)
+			var before_center: Vector3 = anchor_pos.lerp(end_pos, before_frac) + sway_dir * (sin(before_frac * PI) * minf(visible_length * 0.12, 0.9))
+			var after_center: Vector3 = anchor_pos.lerp(end_pos, after_frac) + sway_dir * (sin(after_frac * PI) * minf(visible_length * 0.12, 0.9))
+			var tangent: Vector3 = (after_center - before_center).normalized()
+			var reference_axis: Vector3 = Vector3.UP if absf(tangent.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
+			var ring_right: Vector3 = tangent.cross(reference_axis).normalized()
+			var ring_up: Vector3 = tangent.cross(ring_right).normalized()
 			var ring: Array[Vector3] = []
 			for k: int in range(sides):
 				var ang: float = (float(k) / float(sides)) * TAU
-				ring.append(center_p + Vector3(cos(ang) * rope_r, 0.0, sin(ang) * rope_r))
+				ring.append(center_p + ring_right * cos(ang) * rope_r + ring_up * sin(ang) * rope_r)
 			if s > 0:
 				for k: int in range(sides):
 					var kn: int = (k + 1) % sides
@@ -1263,10 +1230,10 @@ func _update_rappel_rope(delta: float) -> void:
 
 	if _rope_hook:
 		_rope_hook.global_position = end_pos
+		_rope_hook.visible = (not player_hanging) or victim_attached
 
-	# Position rappelling player character on the hook end while deployed
-	if entity and entity.is_active and current_seat >= 1 and is_instance_valid(entity._player_ref):
-		entity._player_ref.global_position = end_pos + Vector3(0.0, -0.55, 0.0)
+	# Keep rappel camera on the character while the CharacterBody handles swing and collisions.
+	if player_hanging:
 		# Keep rappel camera tracking cleanly around hook/player
 		if _rappel_cam and _rappel_cam.current:
 			var cam_dist: float = 5.4

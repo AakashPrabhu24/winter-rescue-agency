@@ -8,7 +8,13 @@ Globals:
   Function:
     Runtime: python3.12
     MemorySize: 256
-    Timeout: 10
+    Timeout: 15
+
+Parameters:
+  BedrockModelId:
+    Type: String
+    Default: amazon.nova-lite-v1:0
+    Description: Amazon Bedrock foundation model ID used to generate optimal emergency rescue routes (e.g. amazon.nova-lite-v1:0 or anthropic.claude-3-5-sonnet-20241022-v2:0)
 
 Resources:
   ConnectionsTable:
@@ -77,6 +83,7 @@ Resources:
           CONNECTIONS_TABLE: !Ref ConnectionsTable
           ROOMS_TABLE: !Ref RoomsTable
           LEADERBOARD_TABLE: !Ref LeaderboardTable
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref ConnectionsTable
@@ -84,6 +91,11 @@ Resources:
             TableName: !Ref RoomsTable
         - DynamoDBCrudPolicy:
             TableName: !Ref LeaderboardTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource: "*"
         - Statement:
             - Effect: Allow
               Action:

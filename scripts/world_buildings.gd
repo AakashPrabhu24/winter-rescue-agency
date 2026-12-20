@@ -5,6 +5,19 @@ const MANIFEST_PATH := "res://data/building_replacements.json"
 var _scene_cache: Dictionary = {}
 var _replaced_node_count: int = 0
 var _spawned_building_count: int = 0
+var _hq_root: Node3D = null
+
+
+func get_hq_root() -> Node3D:
+	return _hq_root
+
+
+func get_hq_anchor(anchor_name: String, fallback: Vector3 = Vector3.ZERO) -> Vector3:
+	if is_instance_valid(_hq_root):
+		var a := _hq_root.find_child(anchor_name, true, false) as Node3D
+		if a:
+			return a.global_position
+	return fallback
 
 
 func _ready() -> void:
@@ -181,6 +194,7 @@ func apply_replacements(world_root: Node) -> void:
 			var mn := String(pmi.name).to_lower()
 			if not is_hero:
 				pmi.visibility_range_end = 420.0 if is_web else 900.0
+				pmi.set_meta("opt_kind", "hq_ext")
 				if "door_wing" in mn or "window" in mn or "glass" in mn or "curb" in mn:
 					pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			else:
@@ -191,28 +205,130 @@ func apply_replacements(world_root: Node) -> void:
 					pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				if is_web and ("rug" in mn or "art" in mn or "clock" in mn or "calendar" in mn or "magazine" in mn or "mug" in mn or "mouse" in mn or "keyboard" in mn or "tissue" in mn or "plant" in mn):
 					pmi.visibility_range_end = 45.0
+					pmi.set_meta("opt_kind", "clutter")
 					pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 		if is_hero:
+			_hq_root = inst
 			_open_hq_entrance_and_build_interior(inst)
 			_add_trimesh_collision_excluding_doors(inst)
 		else:
 			_add_box_collision(inst)
+			if String(inst.name).begins_with("TownHome_"):
+				_build_town_home_path(inst)
 		_spawned_building_count += 1
 
 	print("ReplacedBuildings: hidden=%d old nodes, spawned=%d new buildings." % [_replaced_node_count, _spawned_building_count])
 
 
+func _build_town_home_path(home: Node3D) -> void:
+	var home_pos: Vector3 = home.global_position
+	var closest_road := Vector3.ZERO
+	var closest_distance := INF
+	for hz_v in [292.0, 421.2, 550.0, 664.2]:
+		var candidate := Vector3(clampf(home_pos.x, 42.0, 622.0), home_pos.y, float(hz_v))
+		var d := Vector2(candidate.x - home_pos.x, candidate.z - home_pos.z).length_squared()
+		if d < closest_distance:
+			closest_distance = d
+			closest_road = candidate
+	for vx_v in [70.0, 210.0, 350.0, 490.0]:
+		var candidate := Vector3(float(vx_v), home_pos.y, clampf(home_pos.z, 188.0, 705.0))
+		var d := Vector2(candidate.x - home_pos.x, candidate.z - home_pos.z).length_squared()
+		if d < closest_distance:
+			closest_distance = d
+			closest_road = candidate
+	if closest_distance < 4.0 or closest_distance > 10500.0:
+		return
+
+	var toward_road := Vector3(closest_road.x - home_pos.x, 0.0, closest_road.z - home_pos.z).normalized()
+	var support_distance := 8.0
+	var meshes: Array[MeshInstance3D] = []
+	_collect_meshes(home, meshes)
+	var root_inverse := home.global_transform.affine_inverse()
+	var combined := AABB()
+	var has_bounds := false
+	for mesh_node in meshes:
+		if mesh_node.mesh == null:
+			continue
+		var local_box: AABB = root_inverse * mesh_node.global_transform * mesh_node.get_aabb()
+		if not has_bounds:
+			combined = local_box
+			has_bounds = true
+		else:
+			combined = combined.merge(local_box)
+	if has_bounds:
+		var local_dir: Vector3 = home.global_basis.inverse() * toward_road
+		support_distance = absf(local_dir.x) * combined.size.x * 0.5 + absf(local_dir.z) * combined.size.z * 0.5
+
+	var start := home_pos + toward_road * (support_distance + 0.8)
+	var road_edge := closest_road - toward_road * 5.4
+	var finish := Vector3(road_edge.x, _path_ground_y(road_edge), road_edge.z)
+	start.y = _path_ground_y(start)
+	if start.distance_to(finish) < 2.5:
+		return
+	var side := Vector3(-toward_road.z, 0.0, toward_road.x)
+	var bend := start.lerp(finish, 0.52) + side * (2.0 if int(home.name.right(2)) % 2 == 0 else -2.0)
+
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.34, 0.39, 0.44)
+	mat.roughness = 0.96
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var half_width := 0.95
+	var previous_left := Vector3.ZERO
+	var previous_right := Vector3.ZERO
+	for i in range(13):
+		var t := float(i) / 12.0
+		var one_minus := 1.0 - t
+		var p := start * (one_minus * one_minus) + bend * (2.0 * one_minus * t) + finish * (t * t)
+		p.y = lerpf(start.y, finish.y, t) + 0.075
+		var tangent := (bend * (2.0 * one_minus) + (finish - start) * t) - (start * one_minus + bend * t)
+		tangent.y = 0.0
+		var across := Vector3(-tangent.z, 0.0, tangent.x).normalized() * half_width
+		var left := p - across
+		var right := p + across
+		if i > 0:
+			surface.add_vertex(to_local(previous_left))
+			surface.add_vertex(to_local(previous_right))
+			surface.add_vertex(to_local(left))
+			surface.add_vertex(to_local(previous_right))
+			surface.add_vertex(to_local(right))
+			surface.add_vertex(to_local(left))
+		previous_left = left
+		previous_right = right
+	surface.generate_normals()
+	var path_mesh := MeshInstance3D.new()
+	path_mesh.name = String(home.name) + "_Footpath"
+	path_mesh.mesh = surface.commit()
+	path_mesh.material_override = mat
+	path_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	path_mesh.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	add_child(path_mesh)
+
+
+func _path_ground_y(pos: Vector3) -> float:
+	if not is_inside_tree():
+		return pos.y
+	var space := get_world_3d().direct_space_state
+	var query := PhysicsRayQueryParameters3D.create(pos + Vector3.UP * 14.0, pos - Vector3.UP * 18.0, 1)
+	query.collide_with_areas = false
+	var hit := space.intersect_ray(query)
+	if hit.has("position"):
+		return (hit["position"] as Vector3).y
+	return pos.y
+
+
 func _open_hq_entrance_and_build_interior(root: Node3D) -> void:
-	# Upgraded jp_rescue_centre.glb now ships with its own real watertight Blender interior,
-	# hinged open entry doors, transparent glass curtain walls, walkable staircase & Office Pack furniture!
+	# Upgraded HQ v3 ships with its own watertight Blender 2-story + Rooftop Helipad interior,
+	# real slab cutouts, smooth sloped stair ramp colliders, 91 real Office Pack instances & 35 anchors!
 	var dn := get_parent().get_node_or_null("DayNightSystem") as DayNightSystem
 	var player := get_parent().get_node_or_null("Player") as Node3D
 	var life_script: GDScript = load("res://scripts/hq_office_life.gd") as GDScript
 	var life: Node = life_script.new()
 	life.name = "HQOfficeLife"
 	root.add_child(life)
-	life.call("build", player, dn)
+	life.call("build", player, dn, root)
 
 
 func _add_trimesh_collision_excluding_doors(root: Node3D) -> void:
@@ -222,6 +338,19 @@ func _add_trimesh_collision_excluding_doors(root: Node3D) -> void:
 		if mi.mesh == null:
 			continue
 		var mn := String(mi.name).to_lower()
+		# Widen the entry landing in front of Stair2 (helipad staircase) by trimming the east
+		# portion of Int_F2_Dispatch_N (x=10.0..13.75), opening a 3.75m walkthrough straight
+		# from Floor 2 / Dispatch Room onto the bottom step of the rooftop helipad stairs!
+		if mn == "int_f2_dispatch_n":
+			mi.scale.x *= 0.595
+			mi.position.x -= 1.875
+			mi.create_trimesh_collision()
+			continue
+		# Hide emissive ceiling LED strips that clip right across Stair1 / stairwell view.
+		if mn in ["led_f2_-0.5_-4.5", "led_f2_-0_5_-4_5", "led_f1_-0.5_4.0", "led_f1_-0_5_4_0"]:
+			mi.visible = false
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			continue
 		# Tone down emissive monitor screen materials so they glow crisp blue/teal instead of whiteout bloom
 		for si in range(mi.mesh.get_surface_count()):
 			var mat := mi.get_active_material(si)
@@ -245,11 +374,31 @@ func _add_trimesh_collision_excluding_doors(root: Node3D) -> void:
 					var sg := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
 					sg.emission_energy_multiplier = 1.4
 					mi.set_surface_override_material(si, sg)
-		# Make all glass panes non-colliding & clean architectural transparency;
-		# skip tiny decorative furniture props for crisp FPS (walls, floors, stairs, desks collide!)
-		if "glass" in mn or "door_entrance_open" in mn or "led_" in mn or "sign_" in mn or "rug" in mn or "art" in mn or "clock" in mn or "calendar" in mn or "magazine" in mn or "mug" in mn or "mouse" in mn or "keyboard" in mn or "tissue" in mn or "plant" in mn:
+		# Make invisible smooth sloped stair ramp colliders (-colonly) collide cleanly without rendering
+		if mn.ends_with("_colonly") or "colonly" in mn:
+			mi.visible = false
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.create_trimesh_collision()
+			continue
+		# Skip visible stair steps so player glides smoothly on the invisible sloped ramp colliders
+		if "_step_" in mn:
+			continue
+		# Strip trimesh collisions, shadows, and add tight distance culling on heavy HQ furniture & clutter
+		# (e.g. 13.7k-vert Office Phone, 12x 4.1k-vert OfficeChairs, 4.2k-vert Calendar, tiny desk props).
+		var is_small_clutter := ("phone" in mn or "calendar" in mn or "mug" in mn or "cup" in mn or "soda" in mn or "mouse" in mn or "keyboard" in mn or "tissue" in mn or "pen" in mn or "pencil" in mn or "scissor" in mn or "paper" in mn or "folder" in mn or "binder" in mn or "book" in mn or "magazine" in mn or "clock" in mn or "art" in mn or "eraser" in mn or "plant" in mn or "laptop" in mn or "speaker" in mn or "lamp" in mn or "trash" in mn or "bin" in mn or "note" in mn)
+		var is_furniture := ("chair" in mn or "desk" in mn or "sofa" in mn or "couch" in mn or "table" in mn or "cabinet" in mn or "whiteboard" in mn or "monitor" in mn or "rug" in mn or "sign_" in mn)
+		var is_web := OS.has_feature("web")
+		if is_small_clutter or is_furniture:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.visibility_range_end = (16.0 if is_web else 22.0) if is_small_clutter else (26.0 if is_web else 40.0)
+			mi.set_meta("opt_kind", "clutter" if is_small_clutter else "furniture")
+			# Only skip trimesh collider on non-structural props & chairs; keep floor/walls/stairs solid!
+			continue
+		if "glass" in mn or "door_entrance_open" in mn or "led_" in mn or "helipad_h_" in mn or "helipad_circle" in mn or "helipad_beacon" in mn:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if "glass" in mn:
-				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.visibility_range_end = 75.0 if is_web else 140.0
+				mi.set_meta("opt_kind", "glass")
 				for si in range(mi.mesh.get_surface_count()):
 					var bm := mi.get_active_material(si)
 					if bm is StandardMaterial3D:

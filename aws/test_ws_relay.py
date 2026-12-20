@@ -20,7 +20,7 @@ import subprocess
 import sys
 import time
 
-WS_MAGIC_GUID = "258EAFA5-E5DA-47CA-C5AB-0DC85B111B3C"
+WS_MAGIC_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 
 def _find_free_port() -> int:

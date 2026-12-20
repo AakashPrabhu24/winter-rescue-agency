@@ -118,14 +118,22 @@ func _play_walk() -> void:
 
 
 func _process(delta: float) -> void:
+	var is_web := OS.has_feature("web")
 	var dist := 0.0
 	if is_instance_valid(player_ref):
 		dist = global_position.distance_to(player_ref.global_position)
-	if dist > 165.0:
+	var cull_dist := float(get_meta("cull_dist_override", 35.0 if is_web else 110.0))
+	var offscreen := false
+	var cam := get_viewport().get_camera_3d()
+	if cam and dist > 18.0 and not cam.is_position_in_frustum(global_position + Vector3.UP * 1.0):
+		offscreen = true
+	if dist > cull_dist or offscreen:
 		if _anim and _anim.is_playing():
 			_anim.pause()
+		if is_physics_processing():
+			set_physics_process(false)
 		return
-	elif dist > 68.0:
+	elif not is_web and dist > minf(68.0, cull_dist * 0.72):
 		_throttle_accum += delta
 		if _throttle_accum < 0.14:
 			return
@@ -136,6 +144,8 @@ func _process(delta: float) -> void:
 	else:
 		if _anim and not _anim.is_playing() and _current_clip != "":
 			_anim.play()
+		if not is_physics_processing():
+			set_physics_process(true)
 
 	match mode:
 		Mode.IDLE_SOCIAL:
