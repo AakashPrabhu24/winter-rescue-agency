@@ -9,12 +9,7 @@ Initial prototype upload (`version-1-prototype` branch, prepared to be merged in
 - **World Building Replacements (58 total):** Replaced 10 `HillHome_*`, 32 `Town_Home_*`, 9 `Town_*_Comm*`, and 6 `Outpost_*` generic buildings via `scripts/world_buildings.gd` + `data/building_replacements.json` (with residential models prioritized and businesses kept minimal: only 1 diner and 2 small stores).
 - **Scale:** All new building models are exported at **1.15× game scale** to fit the `1.80 m` `Swat.glb` player character and third-person camera (`~2.4–2.6 m` doorways).
 
-## Note on Large Files (Git LFS)
-`assets/worlds/winter_rescue_world_large.glb` (`107.8 MB`) exceeds GitHub's standard 100 MB limit and is tracked with **Git LFS**. After cloning, run:
-```bash
-git lfs install
-git lfs pull
-```
+
 
 ## Controls
 - **Move:** `WASD` | **Sprint:** `Shift` | **Crouch:** `Ctrl` | **Jump:** `Space`
