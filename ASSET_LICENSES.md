@@ -53,3 +53,5 @@ The [model audit](licenses/model-audit.csv) records SHA-256 hashes and source st
 
 The previous standalone Sketchfab Standard vehicle and its derived files were removed from the current tree because its license restricts standalone redistribution. The player vehicle now uses the credited passenger pack. The previous system fonts were replaced with OFL fonts. Earlier Git commits may still contain removed files. Review repository history and previously distributed builds with the rights holders before further distribution.
 
+
+
