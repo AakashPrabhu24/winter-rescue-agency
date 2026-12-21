@@ -13,6 +13,3 @@ When people genuinely collaborate on a commit, include a `Co-authored-by: Name <
 
 GitHub computes its Contributors display from commit history and may take time to refresh. The project team is also listed in the README.
 
-
-
-
