@@ -1,31 +1,50 @@
-# Rescue Agency — Asset Credits
+WINTER RESCUE AGENCY — CREDITS AND LICENSES
 
-## Existing Bundled Character Models (Reused for Playable Roster & Ambient NPCs)
-- **Playable Characters:** `Swat.glb`, `Business Man.glb` (existing project assets, CC0 / Quaternius-style rigged low-poly characters).
-- **Ambient Civilian NPCs:** `Beach Character.glb`, `Casual Character.glb`, `Farmer.glb`, `Hoodie Character.glb`, `Punk.glb`, `Worker.glb` (existing project assets, reused for town pedestrians, indoor/HQ staff, and AI traffic drivers).
-- **Removed:** `FireBrigade.glb` and `Medic.glb` removed per project cleanup.
+3D CHARACTERS
+Business Man, SWAT, Beach Character, Casual Character, Farmer,
+Hoodie Character, Punk and Worker by Quaternius.
+Public domain dedication, CC0 1.0.
+https://poly.pizza/bundle/Ultimate-Modular-Men-Pack-ZiH8muWqwQ
+https://creativecommons.org/publicdomain/zero/1.0/
 
-## Passenger Car Pack (Replaced All Ground Vehicles & AI Traffic)
-- This work is based on "Generic passenger car pack" (https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5) by Comrade1280 (https://sketchfab.com/comrade1280) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
-- Stored locally under `assets/models/vehicles/passenger_car_pack/` and loaded via `scripts/car_pack_factory.gd` (Sedan, SUV, Pickup, Hatchback, Minivan, Offroad, Compact, Coupe, Sport, Wagon).
+OFFICE TABLE
+"Table" by Darwin Yamamoto.
+Creative Commons Attribution 3.0 Unported.
+https://poly.pizza/m/2UW71XCeyGh
+https://creativecommons.org/licenses/by/3.0/
 
-## Rescue Agency HQ Walkable Interior
-- `scripts/hq_interior.gd` — Procedural lightweight structural interior shell (Main Lobby / Dispatch Room, Briefing Area, Garage Bay Access, entrance ramp, collisions, and warm interior lights) built directly inside `jp_rescue_centre.glb`. Original to this project.
+VEHICLE PACK
+"Generic passenger car pack" by Comrade1280.
+Creative Commons Attribution 4.0 International.
+https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5
+https://sketchfab.com/comrade1280
+https://creativecommons.org/licenses/by/4.0/
+The game scales, positions and adjusts materials for the vehicle visuals.
 
-## Bundled Fonts
-- `assets/fonts/display_serif.ttf` (Palatino Linotype Bold — system font copy for local development preview).
-- `assets/fonts/ui_condensed.ttf` (Bahnschrift — system font copy for local development preview).
-  *(Note: For commercial redistribution, swap with open-license equivalents such as Cinzel / Barlow Condensed from Google Fonts.)*
+MUSIC
+"The Snow Queen", "Digital Lemonade", "Floating Cities",
+"Deliberate Thought" and "Chase" by Kevin MacLeod.
+Creative Commons Attribution 4.0 International.
+https://incompetech.com/
+https://creativecommons.org/licenses/by/4.0/
+Track sources and filenames are listed in ASSET_LICENSES.md.
 
-## Audio Assets (`assets/audio/`)
-- **Music (CC BY 4.0):**
-  - "The Snow Queen" (`menu_theme.mp3`), "Digital Lemonade" (`lobby_theme.mp3`), "Floating Cities" (`ingame_ost.mp3`), "Deliberate Thought" (`tutorial_theme.mp3`), "Chase" (`disaster_rush.mp3`)
-  - Kevin MacLeod (incompetech.com) — Licensed under Creative Commons: By Attribution 4.0 License (http://creativecommons.org/licenses/by/4.0/)
-- **UI & Gameplay SFX:**
-  - `ui_hover.mp3`, `ui_click.mp3`: Kenney UI Audio (`kenney.nl`, CC0 1.0)
-  - `footsteps_snow.mp3`: Free Sounds Library / Wikimedia Commons (CC BY 3.0)
-  - `car_engine_idle.mp3`, `car_accelerate.mp3`: domasx2 / OpenGameArt.org (CC0 1.0)
-  - `car_brake.mp3`: qubodup / OpenGameArt.org (CC BY 3.0)
-  - `car_get_in.mp3`: Huhu Uet / Wikimedia Commons (CC BY-SA 3.0)
-- **Supplemental Procedural SFX (WAV, generated locally for this project):**
-  - `heli_rotor_loop.wav`, `siren_loop.wav`, `wind_ambience.wav`, `jump.wav`, `land_snow.wav`, `gunshot_pistol.wav`, `gunshot_shotgun.wav`, `gunshot_rifle.wav`, `reload_click.wav`, `melee_swing.wav`, `item_pickup.wav`, `repair_wrench.wav`, `tailgate_clunk.wav`, `explosion_fire.wav`, `avalanche_rumble.wav`, `sos_dispatch.wav`, `mission_complete.wav`, `mission_fail.wav`
+FONTS
+Cinzel by the Cinzel Project Authors.
+Barlow Condensed by the Barlow Project Authors.
+SIL Open Font License 1.1.
+https://github.com/NDISCOVER/Cinzel
+https://github.com/jpt/barlow
+License texts are in assets/fonts/Cinzel-OFL.txt and
+assets/fonts/BarlowCondensed-OFL.txt.
+
+ORIGINAL EFFECTS
+Seven UI, footsteps and vehicle effects are synthesized by the included
+tools/generate_original_sfx.py script.
+
+LICENSE STATUS
+Some legacy models, textures and effects have incomplete provenance.
+See ASSET_LICENSES.md and licenses/model-audit.csv for the audit.
+Obtain permission or replace unverified assets before public submission.
+License texts are in licenses/.
+

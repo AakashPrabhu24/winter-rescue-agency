@@ -1,8 +1,0 @@
-Model Information:
-* title:	Kia Tasman (2025)
-* source:	https://sketchfab.com/3d-models/kia-tasman-2025-3e4ca24b210b4cf7bc45ae797377564a
-* author:	geyges (https://sketchfab.com/geyges)
-
-Model License:
-* license type:	SKETCHFAB Standard (https://sketchfab.com/licenses)
-* requirements:	Under basic restrictions, use worldwide, on all types of media, commercially or not, and in all types of derivative works

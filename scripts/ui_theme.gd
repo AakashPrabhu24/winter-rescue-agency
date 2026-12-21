@@ -31,14 +31,14 @@ static var _grain_tex_violet: Texture2D = null
 
 
 static func get_serif_font() -> Font:
-	if _serif_font == null and ResourceLoader.exists("res://assets/fonts/display_serif.ttf"):
-		_serif_font = load("res://assets/fonts/display_serif.ttf") as Font
+	if _serif_font == null and ResourceLoader.exists("res://assets/fonts/Cinzel-Variable.ttf"):
+		_serif_font = load("res://assets/fonts/Cinzel-Variable.ttf") as Font
 	return _serif_font
 
 
 static func get_ui_font() -> Font:
-	if _ui_font == null and ResourceLoader.exists("res://assets/fonts/ui_condensed.ttf"):
-		var f := load("res://assets/fonts/ui_condensed.ttf") as Font
+	if _ui_font == null and ResourceLoader.exists("res://assets/fonts/BarlowCondensed-Regular.ttf"):
+		var f := load("res://assets/fonts/BarlowCondensed-Regular.ttf") as Font
 		_ui_font = f
 	return _ui_font
 

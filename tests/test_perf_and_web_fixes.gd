@@ -231,7 +231,7 @@ func test_02_preservation_contracts_scripts_and_assets() -> void:
 		"res://assets/worlds/winter_rescue_world_large.glb",
 		"res://assets/models/buildings/jp_rescue_centre.glb",
 		"res://assets/models/buildings/house_10.glb",
-		"res://assets/models/vehicles/kia_tasman_2025/scene.gltf",
+		"res://assets/models/vehicles/passenger_car_pack/scene.gltf",
 		"res://assets/models/vehicles/rescue_heli.glb",
 		"res://assets/models/characters/Swat.glb",
 		"res://assets/models/characters/Business Man.glb",

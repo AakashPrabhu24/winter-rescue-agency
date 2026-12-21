@@ -17,13 +17,13 @@ const MUSIC_PATHS := {
 
 const SFX_PATHS := {
 	# Uploaded audio pack SFX (MP3)
-	"ui_hover": "res://assets/audio/sfx/ui_hover.mp3",
-	"ui_click": "res://assets/audio/sfx/ui_click.mp3",
-	"footsteps_snow": "res://assets/audio/sfx/footsteps_snow.mp3",
-	"car_engine_idle": "res://assets/audio/sfx/car_engine_idle.mp3",
-	"car_accelerate": "res://assets/audio/sfx/car_accelerate.mp3",
-	"car_brake": "res://assets/audio/sfx/car_brake.mp3",
-	"car_get_in": "res://assets/audio/sfx/car_get_in.mp3",
+	"ui_hover": "res://assets/audio/sfx/ui_hover.wav",
+	"ui_click": "res://assets/audio/sfx/ui_click.wav",
+	"footsteps_snow": "res://assets/audio/sfx/footsteps_snow.wav",
+	"car_engine_idle": "res://assets/audio/sfx/car_engine_idle.wav",
+	"car_accelerate": "res://assets/audio/sfx/car_accelerate.wav",
+	"car_brake": "res://assets/audio/sfx/car_brake.wav",
+	"car_get_in": "res://assets/audio/sfx/car_get_in.wav",
 	# Compressed OGG ambient/loop/large SFX
 	"heli_rotor_loop": "res://assets/audio/sfx/heli_rotor_loop.ogg",
 	"siren_loop": "res://assets/audio/sfx/siren_loop.ogg",

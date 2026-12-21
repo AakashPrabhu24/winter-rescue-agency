@@ -420,12 +420,35 @@ func _build_main_menu() -> Control:
 	_add_spacer(vb, false, 2)
 	_add_glyph_button(vb, "MULTIPLAYER", _on_open_multiplayer_pressed, false, "host", 0.72)
 	_add_glyph_button(vb, "HOW TO PLAY", func(): _show_screen(Screen.HOW_TO_PLAY), false, "join", 0.72)
+	_add_glyph_button(vb, "CREDITS", _show_credits, false, "join", 0.72)
 	_add_glyph_button(vb, "OPTIONS", func(): _show_screen(Screen.OPTIONS), false, "options", 0.72)
 	if not OS.has_feature("web"):
 		_add_glyph_button(vb, "EXIT", func(): get_tree().quit(), false, "exit", 0.72)
 
 	_add_spacer(vb, true, 10)
 	return vb
+
+
+
+func _show_credits() -> void:
+	var dialog := AcceptDialog.new()
+	dialog.title = "Credits and licenses"
+	dialog.ok_button_text = "Close"
+	add_child(dialog)
+	dialog.get_label().hide()
+	var text_view := RichTextLabel.new()
+	text_view.text = FileAccess.get_file_as_string("res://CREDITS.txt")
+	text_view.scroll_active = true
+	text_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	text_view.offset_left = 14
+	text_view.offset_top = 12
+	text_view.offset_right = -14
+	text_view.offset_bottom = -52
+	dialog.add_child(text_view)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.close_requested.connect(dialog.queue_free)
+	dialog.popup_centered(Vector2i(680, 480))
 
 
 func _on_solo_play_pressed() -> void:

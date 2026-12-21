@@ -115,113 +115,6 @@ func _replace_with_car_pack_rig() -> void:
 		old_root.visible = false
 		old_root.queue_free()
 
-	# Primary player vehicle: 2025 Kia Tasman Pickup (res://assets/models/vehicles/kia_tasman_2025/scene.gltf)
-	const TASMAN_PATH := "res://assets/models/vehicles/kia_tasman_2025/scene.gltf"
-	if ResourceLoader.exists(TASMAN_PATH):
-		var packed := load(TASMAN_PATH) as PackedScene
-		if packed:
-			var raw := packed.instantiate() as Node3D
-			var holder := Node3D.new()
-			holder.name = "KiaTasmanVisual"
-			holder.add_child(raw)
-			add_child(holder)
-
-			# Measure raw AABB across all meshes so scaling & grounding are 100% exact
-			var full := AABB()
-			var first := true
-			var meshes: Array[MeshInstance3D] = []
-			_collect_meshes(raw, meshes)
-			var inv_holder := holder.global_transform.affine_inverse()
-			for mi in meshes:
-				if mi.mesh == null:
-					continue
-				var ma := (inv_holder * mi.global_transform) * mi.get_aabb()
-				full = ma if first else full.merge(ma)
-				first = false
-				# Clear automotive tint on windows so 1st-person CockpitCamera sees cleanly
-				var mn := String(mi.name).to_lower()
-				if "glass" in mn or "wind" in mn:
-					for si in range(mi.mesh.get_surface_count()):
-						var bm := mi.get_active_material(si)
-						if bm is StandardMaterial3D:
-							var gm := (bm as StandardMaterial3D).duplicate() as StandardMaterial3D
-							gm.albedo_color = Color(0.08, 0.14, 0.20, 0.22)
-							gm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-							gm.cull_mode = BaseMaterial3D.CULL_BACK
-							mi.set_surface_override_material(si, gm)
-
-			# Orient longest axis along Z (front facing -Z in Godot) & scale to real Kia Tasman 5.41m length
-			var is_x_long := full.size.x > full.size.z
-			var raw_len := full.size.x if is_x_long else full.size.z
-			var sc := 5.41 / maxf(0.001, raw_len)
-			raw.scale = Vector3(sc, sc, sc)
-			if is_x_long:
-				raw.rotation_degrees = Vector3(0.0, -90.0, 0.0)
-			else:
-				raw.rotation_degrees = Vector3(0.0, 180.0, 0.0)
-			# Center X/Z and ground lowest tire vertex cleanly at y = 0
-			var ctr := full.get_center()
-			if is_x_long:
-				raw.position = Vector3(ctr.z * sc, -full.position.y * sc, -ctr.x * sc)
-			else:
-				raw.position = Vector3(ctr.x * sc, -full.position.y * sc, ctr.z * sc)
-
-			var sz_t := Vector3(
-				(full.size.z if is_x_long else full.size.x) * sc,
-				full.size.y * sc,
-				raw_len * sc
-			)
-			print("[RescueCar] Loaded Kia Tasman 2025: scale=%.4f size=%s" % [sc, str(sz_t)])
-
-			# Lower chassis + solid front cab collider (keeps rear cargo bed open!)
-			var bcol := get_node_or_null("BodyCollider") as CollisionShape3D
-			if bcol:
-				var sh := BoxShape3D.new()
-				sh.size = Vector3(sz_t.x * 0.92, sz_t.y * 0.38, sz_t.z * 0.96)
-				bcol.shape = sh
-				bcol.position = Vector3(0.0, sz_t.y * 0.34, 0.0)
-				var cab_col := CollisionShape3D.new()
-				var cab_sh := BoxShape3D.new()
-				cab_sh.size = Vector3(sz_t.x * 0.86, sz_t.y * 0.44, sz_t.z * 0.48)
-				cab_col.shape = cab_sh
-				cab_col.position = Vector3(0.0, sz_t.y * 0.72, -sz_t.z * 0.14)
-				add_child(cab_col)
-
-			# Cockpit camera at driver eye level inside Kia Tasman cabin
-			var cockpit := get_node_or_null("CockpitCamera") as Camera3D
-			if cockpit:
-				cockpit.position = Vector3(-0.38, sz_t.y * 0.78, -sz_t.z * 0.12)
-				cockpit.near = 0.08
-				cockpit.fov = 74.0
-
-			# Position physics VehicleWheel3D nodes accurately under Tasman wheelbase
-			var wx := sz_t.x * 0.43
-			var wz_f := -sz_t.z * 0.31
-			var wz_r := sz_t.z * 0.31
-			var wr := clampf(sz_t.y * 0.21, 0.36, 0.46)
-			for pair in [[_w_fl, Vector3(-wx, wr + 0.05, wz_f)], [_w_fr, Vector3(wx, wr + 0.05, wz_f)], [_w_rl, Vector3(-wx, wr + 0.05, wz_r)], [_w_rr, Vector3(wx, wr + 0.05, wz_r)]]:
-				var w: VehicleWheel3D = pair[0]
-				if w:
-					w.position = pair[1]
-					w.wheel_radius = wr
-			_kia_wheel_radius = wr
-			_setup_kia_wheel_rigs(raw)
-			_merge_kia_static_meshes(holder)
-
-			# Position emergency lightbar & brake/reverse lights flush on Tasman body
-			var bar_r := get_node_or_null("LightBarRed") as Node3D
-			var bar_b := get_node_or_null("LightBarBlue") as Node3D
-			if bar_r: bar_r.position.y = sz_t.y + 0.04
-			if bar_b: bar_b.position.y = sz_t.y + 0.04
-			var br_l := get_node_or_null("BrakeLights") as Node3D
-			var rv_l := get_node_or_null("ReverseLights") as Node3D
-			if br_l:
-				br_l.position = Vector3(0.0, sz_t.y * 0.48, sz_t.z * 0.502)
-				br_l.scale = Vector3(0.82, 1.0, 1.0)
-			if rv_l:
-				rv_l.position = Vector3(0.0, sz_t.y * 0.42, sz_t.z * 0.502)
-			return
-
 	var rig := CarPackFactory.build_car_rig("pickup", false)
 	if rig.is_empty():
 		return
@@ -229,7 +122,7 @@ func _replace_with_car_pack_rig() -> void:
 	car_visual.name = "CarPackVisual"
 	add_child(car_visual)
 
-	# Update BodyCollider to match exact Kia Pickup dimensions from generic_passenger_car_pack
+	# Update BodyCollider to match dimensions from the generic passenger car pack
 	var bcol := get_node_or_null("BodyCollider") as CollisionShape3D
 	var sz: Vector3 = rig["size"]
 	if bcol:

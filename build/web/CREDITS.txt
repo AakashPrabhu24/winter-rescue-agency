@@ -1,0 +1,50 @@
+WINTER RESCUE AGENCY — CREDITS AND LICENSES
+
+3D CHARACTERS
+Business Man, SWAT, Beach Character, Casual Character, Farmer,
+Hoodie Character, Punk and Worker by Quaternius.
+Public domain dedication, CC0 1.0.
+https://poly.pizza/bundle/Ultimate-Modular-Men-Pack-ZiH8muWqwQ
+https://creativecommons.org/publicdomain/zero/1.0/
+
+OFFICE TABLE
+"Table" by Darwin Yamamoto.
+Creative Commons Attribution 3.0 Unported.
+https://poly.pizza/m/2UW71XCeyGh
+https://creativecommons.org/licenses/by/3.0/
+
+VEHICLE PACK
+"Generic passenger car pack" by Comrade1280.
+Creative Commons Attribution 4.0 International.
+https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5
+https://sketchfab.com/comrade1280
+https://creativecommons.org/licenses/by/4.0/
+The game scales, positions and adjusts materials for the vehicle visuals.
+
+MUSIC
+"The Snow Queen", "Digital Lemonade", "Floating Cities",
+"Deliberate Thought" and "Chase" by Kevin MacLeod.
+Creative Commons Attribution 4.0 International.
+https://incompetech.com/
+https://creativecommons.org/licenses/by/4.0/
+Track sources and filenames are listed in ASSET_LICENSES.md.
+
+FONTS
+Cinzel by the Cinzel Project Authors.
+Barlow Condensed by the Barlow Project Authors.
+SIL Open Font License 1.1.
+https://github.com/NDISCOVER/Cinzel
+https://github.com/jpt/barlow
+License texts are in assets/fonts/Cinzel-OFL.txt and
+assets/fonts/BarlowCondensed-OFL.txt.
+
+ORIGINAL EFFECTS
+Seven UI, footsteps and vehicle effects are synthesized by the included
+tools/generate_original_sfx.py script.
+
+LICENSE STATUS
+Some legacy models, textures and effects have incomplete provenance.
+See ASSET_LICENSES.md and licenses/model-audit.csv for the audit.
+Obtain permission or replace unverified assets before public submission.
+License texts are in licenses/.
+

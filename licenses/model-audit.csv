@@ -1,0 +1,39 @@
+path,sha256,creator,license,source,status
+assets/models/buildings/cottage_free.glb,830210fdea4f6946df30fe272fca79b28ad428497dd5f8977e98a70ab4a49c7f,,,,unverified
+assets/models/buildings/house_10.glb,ae395439fdf3a610fbee649087f21096e4a98aea294fc71ae1c3c3ae4ed0fe5d,,,,unverified
+assets/models/buildings/jp_rescue_centre.glb,53e5149d967e89333abd29eb134bc457f49450c3e79b32644607aaa88395c7cd,,,,unverified
+assets/models/buildings/rural_diner_1.glb,3b09b1665a20d314421b86ceac5af3d7afb1792972cc3210241cf1a077d537e3,,,,unverified
+assets/models/buildings/rural_house_old_1.glb,21b3c8008ab8fa20ed9dad00107213aecddda4af6c0d12f7cdad2d4efffd0205,,,,unverified
+assets/models/buildings/rural_quonset_hut_1.glb,10edbc3f1c69a834014246663f810fd32cc58fb82bb5fcd408a68812236dda63,,,,unverified
+assets/models/buildings/rural_store_small_1.glb,2a5120ac7140e1a43c1da65a1d37059a07ee4bba42a5431bee4e6330332c8099,,,,unverified
+assets/models/buildings/rural_store_small_2.glb,8a50d33760acb4f0c313ed2e88cfeb321d2b3e9dec83761d18e511b58ecd8640,,,,unverified
+assets/models/buildings/rural_trailer_1.glb,2fa0509765e0495fd6fe99d894e42d2949592cf5ac1eea80054f4d24c659a8c2,,,,unverified
+assets/models/buildings/rural_trailer_2.glb,98d22bfca4ca1091908a4ddadc843651d62b354777e7ae0b388e2eda01b3e1a1,,,,unverified
+assets/models/buildings/rural_unmobile_home_1.glb,77c64b75d6aff1cec0229cdcbef6cc099980f1807168541b748916a4895733c9,,,,unverified
+assets/models/buildings/rural_wooden_1.glb,219e8231961e8c5752bc0fe8f94ec71c23bf34e6ba4cadbcaa24f63babfaab39,,,,unverified
+assets/models/buildings/rural_wooden_2.glb,3d8d104112a4dbd781d813b237edd6938bb06c3066f1a6396144a70b2f4ba8d9,,,,unverified
+assets/models/buildings/rural_wooden_3.glb,37a4e7577c216e6160580550656878ef44b96b594ab0d377382f9afb501bef66,,,,unverified
+assets/models/buildings/rural_wooden_4.glb,2d14fa62e54811649b953b773d0275f76671540b0d4b5714b8d40bceb7afb14c,,,,unverified
+assets/models/buildings/rural_wooden_5.glb,fe36bd00b4907221f2cdd0a1917c78e1b322bff038fa467895587e0c6d38f71b,,,,unverified
+assets/models/characters/Beach Character.glb,67c366f8c1e9ba3d3767213bc8660579a4f8028ed647a33c53d05596e8dd888c,Quaternius,CC0-1.0,https://poly.pizza/m/DojKLcO34E,documented
+assets/models/characters/Business Man.glb,82b81257c1e94cd9ee48cb1dcbe5ff506e81c9ce67cd0c5af542d8712dca546e,Quaternius,CC0-1.0,https://poly.pizza/m/JFrLIKqvCH,documented
+assets/models/characters/Casual Character.glb,fea7e71271203e7073f1a073fa1208de7402df276f87f80e149bf7589b5d46b4,Quaternius,CC0-1.0,https://poly.pizza/m/kZ3DmIoGip,documented
+assets/models/characters/Farmer.glb,f7ae6e2596c6521d296fa5948783f1dac717807456ce5355e48719e81d15e9a6,Quaternius,CC0-1.0,https://poly.pizza/m/7pn3R6hPvE,documented
+assets/models/characters/Hoodie Character.glb,0de1bcd789d409214cf82f66f61daeb53d2f7de6d914b23e7b3660bfb3dee61e,Quaternius,CC0-1.0,https://poly.pizza/m/gKLBoRsyKe,documented
+assets/models/characters/Punk.glb,94afa8718093cc7f9e51cdc0b35f4432c1c2f1901177f98fbbbcb4c6fd79b163,Quaternius,CC0-1.0,https://poly.pizza/m/BTALZymknF,documented
+assets/models/characters/Swat.glb,a835107bac833eb916c494e10997ae1709e85957ea6f6c59ace3c9a66f6d1fec,Quaternius,CC0-1.0,https://poly.pizza/m/Btfn3G5Xv4,documented
+assets/models/characters/Worker.glb,9c28614f465b7dc105f908c20c22fc045f4b07caf8c5ef0e9f8049eceb6dd38d,Quaternius,CC0-1.0,https://poly.pizza/m/Yg2bQZO6Hj,documented
+assets/models/missions/M01.glb,76267bf47c07dc203af9158fd6d841c0ddc99821a5f6aeebbeda25fb41524c95,,,,unverified
+assets/models/missions/M02.glb,f35585e6af6c0a298ad448ccd10130f4782747778040879143adf4dc1dc9d91c,,,,unverified
+assets/models/missions/M03.glb,4e459f42323d22b673a1e9dc17977e3e3d20caad6bf7b6ce6cdb5c184b4b3a34,,,,unverified
+assets/models/missions/M04.glb,cdca02b7a55a9373ab7671fcadc22b1c8c5847d8a2d752416896ab84dbca6e2e,,,,unverified
+assets/models/missions/M05.glb,312ab397487e248e5f8b296a9e8689b1594927f882494e0ccec4de35c2316579,,,,unverified
+assets/models/missions/M06.glb,89571632f736a31cc38d324ae8256cee013fe2d6138406c70d4097a0c2e98970,,,,unverified
+assets/models/missions/M07.glb,a19bbcbc731e36a27a7de6bb00f31e122d88245c1499b3f51afc53fa4e6d5c15,,,,unverified
+assets/models/missions/M08.glb,a43a3d7f0b751710fb973b1e2dd04de497f74293b74912cd28ab260385ae7166,,,,unverified
+assets/models/missions/M09.glb,242ef915b0132a08ed3e4469479790a9ab9d0645a7bd2799a052bc88d964476c,,,,unverified
+assets/models/missions/M10.glb,70589a0c9839718caeb1c24b3e7b4b7102eec9e0245326d4848f5d25e41e7249,,,,unverified
+assets/models/office_pack/Table.glb,c5745dd76a7ef3c38f1eb93d96c7901626105313c171d9827ab05b3e133a4fd6,Darwin Yamamoto,CC-BY-3.0,https://poly.pizza/m/2UW71XCeyGh,documented
+assets/models/vehicles/passenger_car_pack/scene.gltf,2ce9123c89ca420b6484b3af3c4eaef1056659570a57e1c3a6a27c19cd57684f,Comrade1280,CC-BY-4.0,https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5,documented
+assets/models/vehicles/rescue_heli.glb,68fd5c78e269671fa059cd7f2914ed9d74614bcde1aba08f8a6746af5605ef0a,,,,unverified
+assets/worlds/winter_rescue_world_large.glb,057cf41885cb98e69fc3d6f4143378b27abca078ba824a336d03da34a43ddd08,,,,unverified

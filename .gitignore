@@ -15,3 +15,5 @@ _backup_unexported/
 __pycache__/
 *.pyc
 build/web/*.import
+
+licenses/*.csv.import
