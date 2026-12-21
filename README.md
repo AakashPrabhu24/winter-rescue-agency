@@ -9,6 +9,8 @@ A cooperative 3D winter rescue game built with Godot 4.8. Players operate from a
 - [AarnavPrabhu21](https://github.com/AarnavPrabhu21)
 - [AakashPrabhu24](https://github.com/AakashPrabhu24)
 
+See [Team contributions](TEAM_CONTRIBUTIONS.md) for the team-provided project roles.
+
 GitHub's Contributors sidebar is generated from linked commits on the default branch. See [CONTRIBUTING.md](CONTRIBUTING.md) for attribution guidance.
 
 ## Play
