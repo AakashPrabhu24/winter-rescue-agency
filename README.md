@@ -7,7 +7,7 @@ A cooperative 3D winter rescue game built with Godot 4.8. Players operate from a
 - [Princeviv2](https://github.com/Princeviv2)
 - [Krishna-Singh-1](https://github.com/Krishna-Singh-1)
 - [AarnavPrabhu21](https://github.com/AarnavPrabhu21)
-- [AakashPrabhu24](https://github.com/AakashPrabhu24)
+- [AakashPrabhu24](https://github.com/AakashPrabhu24) — Project Manager and Release Lead. Coordinates integration, final QA, regression testing, release validation and GitHub version publishing.
 
 See [Team contributions](TEAM_CONTRIBUTIONS.md) for the team-provided project roles.
 
@@ -30,18 +30,30 @@ Use WASD to move, the mouse to look, Shift to sprint, Ctrl to crouch and Space t
 
 ## Architecture
 
-| Layer | Responsibility |
+Winter Rescue Agency is a cooperative disaster-response game. Godot renders the world on each player's device. AWS hosts the browser export and coordinates online sessions through a serverless WebSocket backend. Windows players run the executable locally and connect to the same backend.
+
+![Winter Rescue Agency architecture](WinterRescue_Architecture_Static.png)
+
+The diagram illustrates the service relationships. Its example region is `us-east-1`; the shared endpoint currently documented for this project is in `ap-southeast-2`. Deployments can use a different supported region.
+
+| Service | How the project uses it |
 | --- | --- |
-| Godot client | Renders the 3D world, UI, characters, vehicles and missions. The Web export uses GL Compatibility and a reduced graphics preset. |
-| Web hosting | AWS Amplify or another HTTPS static host serves the HTML, JavaScript, WebAssembly and Godot resource pack from `build/web/`. |
-| Multiplayer | The client sends JSON over WebSocket to API Gateway. The Lambda handler manages rooms, role claims and game events. |
-| State | DynamoDB tables store connections, rooms and leaderboard entries. |
-| Route planning | Lambda can request a route from Amazon Bedrock. The game also has a local routing fallback when AI routing is unavailable. |
+| Godot | Runs the 3D game, controls, missions, UI and local route fallback. The Web export uses WebAssembly and WebGL. |
+| AWS Amplify Hosting | Serves the pre-exported browser files in `build/web/` over HTTPS using `amplify.yml`. |
+| Amazon API Gateway | Accepts WebSocket connections on the `prod` stage and routes JSON messages by action. |
+| AWS Lambda | Runs the Python 3.12 handler for connections, rooms, role claims, game events, leaderboard updates and route requests. |
+| Amazon DynamoDB | Stores connection records, rooms and leaderboard entries in three on-demand tables. |
+| Amazon Bedrock | Lets the backend request route planning from the configured model, Amazon Nova Lite by default. The game can fall back to local routing when AI routing is unavailable. |
+| AWS IAM | Controls the Lambda execution role's access to DynamoDB, Bedrock and API Gateway connection management. |
+| AWS SAM | Defines and deploys the backend resources from `aws/template.yaml`. |
+| CloudWatch | Provides Lambda logs for troubleshooting the deployed backend. |
+| GitHub | Hosts the source, release files and project documentation. |
 
-<img width="1280" height="720" alt="WinterRescue_Architecture_Static" src="https://github.com/user-attachments/assets/6b63cc3b-aa52-48a5-a403-2ae092f3735a" />
+### AWS console services
 
+![AWS console showing service shortcuts for Amplify, Bedrock, API Gateway, Lambda, IAM and DynamoDB](docs/images/aws-console-services.png)
 
-The Windows executable runs on the player's PC and connects to the same multiplayer service as the browser. The AWS backend does not run the Windows game executable.
+The console screenshot shows service shortcuts. Check the deployed stack and its outputs to verify a particular environment.
 
 ## Repository layout
 
