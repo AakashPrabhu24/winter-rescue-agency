@@ -70,3 +70,4 @@ All notable changes and upgrades from `version-1-prototype` (`7c376b9`) to `vers
   - Crisp translucent rounded billboard pills with smooth distance fade and live distance counters for landmarks, vehicles, HQ Gear Rack, randomized NPCs, and close-range (`< 4 m`) dropped/bed items.
 - **Walkable HQ Interior & Pause/Cursor Safety (`scripts/hq_interior.gd`, `scripts/cursor_guard.gd`, `scripts/pause_menu.gd`):**
   - Walkable lobby, briefing area, and garage access with collision fixes so the doorway is completely open, plus `CursorGuard` + `RescuePauseMenu` so the cursor never gets stuck in menus.
+
