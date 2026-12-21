@@ -38,6 +38,9 @@ Use WASD to move, the mouse to look, Shift to sprint, Ctrl to crouch and Space t
 | State | DynamoDB tables store connections, rooms and leaderboard entries. |
 | Route planning | Lambda can request a route from Amazon Bedrock. The game also has a local routing fallback when AI routing is unavailable. |
 
+<img width="1280" height="720" alt="WinterRescue_Architecture_Static" src="https://github.com/user-attachments/assets/6b63cc3b-aa52-48a5-a403-2ae092f3735a" />
+
+
 The Windows executable runs on the player's PC and connects to the same multiplayer service as the browser. The AWS backend does not run the Windows game executable.
 
 ## Repository layout
