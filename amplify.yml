@@ -1,0 +1,31 @@
+version: 1
+frontend:
+  phases:
+    build:
+      commands:
+        - echo "Serving the pre-exported Godot Web release"
+  artifacts:
+    baseDirectory: build/web
+    files:
+      - '**/*'
+  customHeaders:
+    - pattern: '**/*.wasm'
+      headers:
+        - key: Content-Type
+          value: application/wasm
+        - key: Cache-Control
+          value: public, max-age=0, must-revalidate
+    - pattern: '**/*.pck'
+      headers:
+        - key: Content-Type
+          value: application/octet-stream
+        - key: Cache-Control
+          value: public, max-age=0, must-revalidate
+    - pattern: '**/*.js'
+      headers:
+        - key: Cache-Control
+          value: public, max-age=0, must-revalidate
+    - pattern: '**/index.html'
+      headers:
+        - key: Cache-Control
+          value: no-cache, no-store, must-revalidate

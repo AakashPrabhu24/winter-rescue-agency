@@ -13,7 +13,7 @@ const SOLO_CHARACTER_OPTIONS: Array[Dictionary] = [
 	{"name": "BEACH CHARACTER", "path": "res://assets/models/characters/Beach Character.glb"},
 ]
 const DEFAULT_WS_ENDPOINT := "ws://127.0.0.1:8765"
-const WINDOWS_AWS_WS_ENDPOINT := "wss://rcvc7fi4j0.execute-api.ap-southeast-2.amazonaws.com/prod"
+const AWS_WS_ENDPOINT := "wss://rcvc7fi4j0.execute-api.ap-southeast-2.amazonaws.com/prod"
 const SETTINGS_PATH := "user://network_settings.cfg"
 const GRAPHICS_PRESETS: Array[String] = ["low", "medium", "high"]
 
@@ -115,7 +115,9 @@ func get_default_ws_endpoint() -> String:
 			var endpoint := str(release_cfg.get_value("network", "ws_endpoint", "")).strip_edges()
 			if endpoint.begins_with("wss://") and endpoint.length() > 6:
 				return endpoint
-		return WINDOWS_AWS_WS_ENDPOINT
+		return AWS_WS_ENDPOINT
+	if OS.has_feature("web"):
+		return AWS_WS_ENDPOINT
 	return DEFAULT_WS_ENDPOINT
 
 
