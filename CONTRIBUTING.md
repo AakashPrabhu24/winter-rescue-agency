@@ -12,3 +12,6 @@ Commit meaningful changes and merge them into `main`. GitHub uses the commit ema
 When people genuinely collaborate on a commit, include a `Co-authored-by: Name <email>` trailer for each co-author. Ask each person for their preferred GitHub-linked or no-reply address first.
 
 GitHub computes its Contributors display from commit history and may take time to refresh. The project team is also listed in the README.
+
+
+
